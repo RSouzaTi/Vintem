@@ -1,1 +1,52 @@
-🚀 Relatório de Melhorias: App Vintém1. Experiência Visual e Acessibilidade (Dark Mode)O app agora é "amigo da noite". Não apenas invertemos cores, mas aplicamos conceitos de Material Design para garantir elegância e conforto.Temas Adaptativos: Criação do themes.xml (night) com paleta de cinzas profundos (#121212) e superfícies elevadas.Cores Semânticas: Uso de atributos como ?attr/colorSurface e ?android:attr/textColorPrimary, permitindo que o layout mude automaticamente conforme o sistema.Gráfico Inteligente: O PieChart (MPAndroidChart) agora detecta o modo escuro e troca a cor das legendas e textos centrais para branco automaticamente.2. Inteligência de Dados: Nova Tela de Resumo MensalA maior evolução funcional. Agora o usuário tem uma visão macro das finanças.Agregação SQL: Implementação de query complexa no Room (GROUP BY e SUM) para calcular totais de receitas e despesas agrupados por mês/ano.Modelagem Dedicada: Criação da classe ResumoMensal para transportar esses dados agregados.Interface de Linha do Tempo: Uma nova Activity com RecyclerView que mostra o balanço (lucro ou prejuízo) de cada mês com cores dinâmicas.3. Arquitetura e Estabilidade (MVVM)Organizamos a "casa" para evitar erros e facilitar futuras manutenções.Fluxo de Dados Reativo: Implementação completa do padrão DAO → Repository → ViewModel → View usando Flow e LiveData.Padronização de Nomenclatura: Correção de referências não resolvidas (inserir vs insert), garantindo que todas as camadas falem a mesma língua.Gerenciamento de Escopo: Uso de viewModelScope.launch para operações de banco de dados, evitando travamentos na interface (ANR).4. Funcionalidades de Utilidade (UX)RecursoDescriçãoGeração de PDFCriação de relatórios profissionais salvos diretamente na pasta de Downloads.Swipe-to-DeleteExclusão rápida de itens com deslize lateral.Botão DesfazerUso de Snackbar para recuperar um item deletado acidentalmente.Saldo DinâmicoCálculo em tempo real que muda de cor (verde/vermelho) baseado no balanço total.🛠 Resumo Técnico das AlteraçõesArquivos Criados/Alterados:LancamentoDao.kt: Adição da query de agrupamento mensal.ResumoMensal.kt: Nova classe de modelo.ResumoMensalActivity.kt & ResumoAdapter.kt: Controle da nova tela.activity_resumo_mensal.xml & item_resumo_mensal.xml: Layouts da nova interface.MainActivity.kt: Lógica de PDF, Gráfico e Modo Escuro integrada.
+# 💰 Vintém - Controle Financeiro Pessoal
+
+![Android](https://img.shields.io/badge/Platform-Android-brightgreen.svg)
+![Kotlin](https://img.shields.io/badge/Language-Kotlin-purple.svg)
+![Room](https://img.shields.io/badge/Database-Room-orange.svg)
+![MVVM](https://img.shields.io/badge/Architecture-MVVM-blue.svg)
+
+O **Vintém** é um aplicativo Android nativo desenvolvido para ajudar usuários a gerenciarem suas finanças de forma simples, elegante e eficiente. O app permite o registro de receitas e despesas, visualização de gráficos de gastos e geração de relatórios detalhados.
+
+---
+
+## ✨ Funcionalidades
+
+- **✅ Gestão de Lançamentos:** Adicione receitas e despesas com categoria, data e descrição.
+- **🌓 Modo Escuro Nativo:** Interface adaptativa que respeita as configurações do sistema para maior conforto visual.
+- **📊 Gráficos de Gastos:** Visualização por categorias utilizando a biblioteca *MPAndroidChart*.
+- **📅 Resumo Mensal:** Tela exclusiva que agrupa automaticamente os totais de ganhos e gastos por mês/ano através de queries SQLite avançadas.
+- **📄 Relatórios em PDF:** Gere um documento profissional com o histórico de lançamentos e salve diretamente na pasta de Downloads.
+- **🗑️ Swipe-to-Delete:** Exclua itens deslizando para os lados, com opção de desfazer a ação instantaneamente via SnackBar.
+
+---
+
+## 🛠️ Tecnologias Utilizadas
+
+- **Linguagem:** [Kotlin](https://kotlinlang.org/)
+- **Arquitetura:** MVVM (Model-View-ViewModel)
+- **Banco de Dados:** [Room Persistence Library](https://developer.android.com/training/data-storage/room)
+- **Componentes de UI:** - View Binding
+  - Material Design Components
+  - LiveData & Flow
+  - RecyclerView com ItemTouchHelper
+- **Bibliotecas de Terceiros:**
+  - [MPAndroidChart](https://github.com/PhilJay/MPAndroidChart) (Gráficos)
+
+---
+
+## 📸 Layout
+
+| Home (Light) | Resumo Mensal (Dark) | Gráfico Adaptativo |
+| :---: | :---: | :---: |
+| ![Home](https://via.placeholder.com/200x400?text=Home+Light) | ![Resumo](https://via.placeholder.com/200x400?text=Resumo+Dark) | ![Grafico](https://via.placeholder.com/200x400?text=Grafico+Dark) |
+
+*(Dica: Substitua os links acima pelos prints reais que você tirar do seu celular/emulador)*
+
+---
+
+## 🚀 Como Rodar o Projeto
+
+1. Certifique-se de ter o **Android Studio (Bumblebee ou superior)** instalado.
+2. Clone este repositório:
+   ```bash
+   git clone [https://github.com/seu-usuario/vintem.git](https://github.com/seu-usuario/vintem.git)
