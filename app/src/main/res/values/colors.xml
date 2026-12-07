@@ -4,7 +4,8 @@
     <color name="primary_dark">#1B5E20</color>
     <color name="receita_green">#4CAF50</color>
     <color name="despesa_red">#F44336</color>
-    <color name="background_gray">#F5F5F7</color>
+    <color name="background_gray">#E3EFF4</color>
+    <color name="bruma_costeira">#E3EFF4</color>
     <color name="card_white">#FFFFFF</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>

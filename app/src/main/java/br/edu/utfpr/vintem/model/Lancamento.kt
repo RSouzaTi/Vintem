@@ -1,5 +1,6 @@
 package br.edu.utfpr.vintem.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -9,6 +10,8 @@ data class Lancamento(
     val valor: Double,
     val descricao: String,
     val data: String,
-    val tipo: String,// "Receita" ou "Despesa"
-    val categoria: String  // Ex: "Alimentação", "Lazer", "Salário"
+    val tipo: String, // "Receita" ou "Despesa"
+    val categoria: String,
+    @ColumnInfo(defaultValue = "1") val pago: Boolean = true,
+    val contaId: Int? = null
 )

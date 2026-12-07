@@ -9,6 +9,11 @@
 /.idea/assetWizardSettings.xml
 .DS_Store
 /build
+app/build/
+.kotlin/
+.idea/
+hs_err_pid*.log
+replay_pid*.log
 /captures
 .externalNativeBuild
 .cxx

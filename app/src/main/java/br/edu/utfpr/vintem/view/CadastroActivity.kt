@@ -1,130 +1,283 @@
 package br.edu.utfpr.vintem.view
 
-import android.app.AlertDialog
-import android.app.DatePickerDialog
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
-import android.widget.ArrayAdapter
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.appcompat.app.AppCompatActivity
-import br.edu.utfpr.vintem.R
-import br.edu.utfpr.vintem.databinding.ActivityCadastroBinding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import br.edu.utfpr.vintem.model.ContaBancaria
 import br.edu.utfpr.vintem.model.Lancamento
+import br.edu.utfpr.vintem.ui.theme.DespesaRed
+import br.edu.utfpr.vintem.ui.theme.ReceitaGreen
+import br.edu.utfpr.vintem.ui.theme.VintemTheme
+import br.edu.utfpr.vintem.util.CategoriaPersonalizada
+import br.edu.utfpr.vintem.util.FormatadorFinanceiro
 import br.edu.utfpr.vintem.viewmodel.LancamentoViewModel
-import java.text.NumberFormat
-import java.util.Calendar
-import java.util.Locale
 
-class CadastroActivity : AppCompatActivity() {
+class CadastroActivity : ComponentActivity() {
 
-    private lateinit var binding: ActivityCadastroBinding
     private val viewModel: LancamentoViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityCadastroBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        setContent {
+            VintemTheme {
+                val contas by viewModel.contasBancarias.observeAsState(emptyList())
+                val categoriasPersonalizadas by viewModel.categoriasPersonalizadas.collectAsState()
+                CadastroLancamentoScreen(
+                    contas = contas,
+                    categoriasPersonalizadas = categoriasPersonalizadas,
+                    onVoltar = { finish() },
+                    onSalvar = { novo ->
+                        viewModel.insert(novo) {
+                            finish()
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
 
-        // Chamadas organizadas
-        configurarMascaraMoeda()
-        configurarSpinnerCategoria() // Chamar uma vez no onCreate
-        configurarData()
-        configurarBotaoSalvar()
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun CadastroLancamentoScreen(
+    contas: List<ContaBancaria>,
+    categoriasPersonalizadas: List<CategoriaPersonalizada> = emptyList(),
+    onVoltar: () -> Unit,
+    onSalvar: (Lancamento) -> Unit
+) {
+    var tipo by remember { mutableStateOf("Despesa") }
+    var valorFormatado by remember { mutableStateOf("") }
+    var descricao by remember { mutableStateOf("") }
+    var data by remember { mutableStateOf(FormatadorFinanceiro.dataHojeFormatada()) }
+    var categoria by remember { mutableStateOf(FormatadorFinanceiro.categoriasDespesa.first()) }
+    var pago by remember { mutableStateOf(true) }
+    var contaSelecionadaId by remember { mutableStateOf<Int?>(null) }
+    var erroMensagem by remember { mutableStateOf<String?>(null) }
+    var salvando by remember { mutableStateOf(false) }
+
+    val categoriasDisponiveis = remember(tipo, categoriasPersonalizadas) {
+        val extras = categoriasPersonalizadas.filter { it.tipo == tipo }.map { it.nome }
+        (FormatadorFinanceiro.categoriasParaTipo(tipo) + extras).distinct()
     }
 
-    private fun configurarSpinnerCategoria() {
-        // Correção: O Context correto aqui é 'this' (a Activity)
-        ArrayAdapter.createFromResource(
-            this,
-            R.array.categorias_array,
-            android.R.layout.simple_spinner_item
-        ).also { adapter ->
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            binding.spinnerCategoria.adapter = adapter
+    LaunchedEffect(tipo, categoriasDisponiveis) {
+        if (categoria !in categoriasDisponiveis) {
+            categoria = categoriasDisponiveis.first()
         }
     }
 
-    private fun configurarMascaraMoeda() {
-        binding.etValor.addTextChangedListener(object : TextWatcher {
-            private var atual = ""
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (s.toString() != atual) {
-                    val limpo = s.toString().replace("[^\\d]".toRegex(), "")
-                    if (limpo.isEmpty()) return
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Novo Lançamento", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onVoltar) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Voltar"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                )
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = tipo == "Despesa",
+                            onClick = { tipo = "Despesa" },
+                            label = { Text("Despesa") },
+                            modifier = Modifier.weight(1f),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = DespesaRed.copy(alpha = 0.15f),
+                                selectedLabelColor = DespesaRed
+                            )
+                        )
+                        FilterChip(
+                            selected = tipo == "Receita",
+                            onClick = { tipo = "Receita" },
+                            label = { Text("Receita") },
+                            modifier = Modifier.weight(1f),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ReceitaGreen.copy(alpha = 0.15f),
+                                selectedLabelColor = ReceitaGreen
+                            )
+                        )
+                    }
 
-                    val parsed = limpo.toDouble() / 100
-                    val formatado = NumberFormat.getCurrencyInstance(Locale("pt", "BR")).format(parsed)
+                    CampoValorMonetario(
+                        valorFormatado = valorFormatado,
+                        onValorChange = {
+                            valorFormatado = it
+                            erroMensagem = null
+                        },
+                        label = "Valor"
+                    )
 
-                    atual = formatado
-                    binding.etValor.setText(formatado)
-                    binding.etValor.setSelection(formatado.length)
+                    OutlinedTextField(
+                        value = descricao,
+                        onValueChange = {
+                            descricao = it
+                            erroMensagem = null
+                        },
+                        label = { Text("Descrição") },
+                        placeholder = { Text("Ex: Aluguel, Supermercado, Salário...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    CampoDataSeletor(
+                        data = data,
+                        onDataSelecionada = {
+                            data = it
+                            erroMensagem = null
+                        }
+                    )
+
+                    Text(
+                        text = "Categoria",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        categoriasDisponiveis.forEach { cat ->
+                            FilterChip(
+                                selected = categoria == cat,
+                                onClick = { categoria = cat },
+                                label = { Text(cat) }
+                            )
+                        }
+                    }
+
+                    if (contas.isNotEmpty()) {
+                        Text(
+                            text = "Conta vinculada (opcional)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilterChip(
+                                selected = contaSelecionadaId == null,
+                                onClick = { contaSelecionadaId = null },
+                                label = { Text("Nenhuma") }
+                            )
+                            contas.forEach { conta ->
+                                FilterChip(
+                                    selected = contaSelecionadaId == conta.id,
+                                    onClick = { contaSelecionadaId = conta.id },
+                                    label = { Text(conta.nome) }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (tipo == "Receita") "Já foi recebido?" else "Já foi pago?",
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (pago) "Entra no saldo realizado" else "Aparecerá no card de Pendências",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = pago, onCheckedChange = { pago = it })
+                    }
+
+                    if (erroMensagem != null) {
+                        Text(
+                            text = erroMensagem!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-    }
 
-    private fun configurarData() {
-        binding.etData.setOnClickListener {
-            val cal = Calendar.getInstance()
-            DatePickerDialog(this, { _, ano, mes, dia ->
-                val dataFormatada = String.format("%02d/%02d/%d", dia, mes + 1, ano)
-                binding.etData.setText(dataFormatada)
-            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-        }
-    }
-
-    private fun configurarBotaoSalvar() {
-        binding.btnSalvar.setOnClickListener {
-            val valorTexto = binding.etValor.text.toString()
-            val desc = binding.etDescricao.text.toString()
-            val data = binding.etData.text.toString()
-            val categoria = binding.spinnerCategoria.selectedItem.toString() // Pega a categoria!
-
-            // Validações
-            if (valorTexto.isEmpty() || valorTexto == "R$ 0,00") {
-                binding.etValor.error = "Campo obrigatório"
-                return@setOnClickListener
-            }
-            if (desc.trim().isEmpty()) {
-                binding.etDescricao.error = "Dê uma descrição"
-                return@setOnClickListener
-            }
-            if (data.isEmpty()) {
-                binding.etData.error = "Selecione a data"
-                return@setOnClickListener
-            }
-
-            try {
-                // Converte o texto da moeda para Double puro
-                val valorFinal = valorTexto
-                    .replace("[R$\\s]".toRegex(), "")
-                    .replace(".", "")
-                    .replace(",", ".")
-                    .toDouble()
-
-                val tipo = if (binding.rbReceita.isChecked) "Receita" else "Despesa"
-
-                // Cria o objeto com a CATEGORIA incluída (Passo 01)
-                val novo = Lancamento(
-                    valor = valorFinal,
-                    descricao = desc,
-                    data = data,
-                    tipo = tipo,
-                    categoria = categoria
-                )
-
-                viewModel.insert(novo)
-                finish()
-
-            } catch (e: Exception) {
-                AlertDialog.Builder(this)
-                    .setTitle("Erro")
-                    .setMessage("Erro ao processar valor: ${e.message}")
-                    .setPositiveButton("OK", null)
-                    .show()
+            Button(
+                onClick = {
+                    val valor = FormatadorFinanceiro.parseCentavosParaDouble(valorFormatado)
+                    val descLimpa = descricao.trim()
+                    when {
+                        valor <= 0.0 -> erroMensagem = "Informe um valor maior que zero."
+                        descLimpa.isEmpty() -> erroMensagem = "Dê uma descrição para o lançamento."
+                        FormatadorFinanceiro.parseData(data) == null -> erroMensagem = "Selecione uma data válida."
+                        else -> {
+                            salvando = true
+                            onSalvar(
+                                Lancamento(
+                                    valor = valor,
+                                    descricao = descLimpa,
+                                    data = data,
+                                    tipo = tipo,
+                                    categoria = categoria,
+                                    pago = pago,
+                                    contaId = contaSelecionadaId
+                                )
+                            )
+                        }
+                    }
+                },
+                enabled = !salvando,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Salvar Lançamento", fontWeight = FontWeight.SemiBold)
             }
         }
     }

@@ -1,15 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="960"
-    android:viewportHeight="960"
-    android:tint="#000000">
-  <group android:scaleX="0.58"
-      android:scaleY="0.58"
-      android:translateX="201.6"
-      android:translateY="201.6">
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Sombra suave para profundidade -->
     <path
-        android:fillColor="@android:color/white"
-        android:pathData="M441,840L441,754Q388,742 349.5,708Q311,674 293,612L367,582Q382,630 411.5,655Q441,680 489,680Q530,680 558.5,661.5Q587,643 587,604Q587,569 565,548.5Q543,528 463,502Q377,475 345,437.5Q313,400 313,346Q313,281 355,245Q397,209 441,204L441,120L521,120L521,204Q571,212 603.5,240.5Q636,269 651,310L577,342Q565,310 543,294Q521,278 483,278Q439,278 416,297.5Q393,317 393,346Q393,379 423,398Q453,417 527,438Q596,458 631.5,501.5Q667,545 667,602Q667,673 625,710Q583,747 521,756L521,840L441,840Z"/>
-  </group>
+        android:fillColor="#00000000"
+        android:pathData="M38,43.5L54,72L71,41"
+        android:strokeWidth="9.4"
+        android:strokeColor="#28000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Haste direita do "V" em verde-menta luminoso (crescimento financeiro) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,70L71,39"
+        android:strokeWidth="9.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="77"
+                android:endY="28"
+                android:startX="48"
+                android:startY="81"
+                android:type="linear">
+                <item android:color="#2CC892" android:offset="0.0" />
+                <item android:color="#A7F3D0" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Haste esquerda do "V" em branco luminoso -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M38,41.5L54,70"
+        android:strokeWidth="9.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="60"
+                android:endY="81"
+                android:startX="32"
+                android:startY="31"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#DFF7EE" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Sombra da moeda Vintém -->
+    <path
+        android:fillColor="#26000000"
+        android:pathData="M54,37.4A5.8,5.8 0 1,0 54,49A5.8,5.8 0 1,0 54,37.4Z" />
+
+    <!-- Moeda dourada "Vintém" -->
+    <path android:pathData="M54,35.7A5.8,5.8 0 1,0 54,47.3A5.8,5.8 0 1,0 54,35.7Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="60"
+                android:endY="48"
+                android:startX="48"
+                android:startY="35"
+                android:type="linear">
+                <item android:color="#FEF08A" android:offset="0.0" />
+                <item android:color="#FBBF24" android:offset="0.52" />
+                <item android:color="#D97706" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Anel interno da moeda -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,37.6A3.9,3.9 0 1,0 54,45.4A3.9,3.9 0 1,0 54,37.6Z"
+        android:strokeWidth="0.85"
+        android:strokeColor="#66FFFFFF" />
 </vector>
