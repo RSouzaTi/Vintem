@@ -28,35 +28,71 @@ fun NovoLancamentoDialog(
     contas: List<ContaBancaria>,
     cartoes: List<CartaoCredito> = emptyList(),
     categoriasPersonalizadas: List<CategoriaPersonalizada> = emptyList(),
+    tagsDisponiveis: List<String> = emptyList(),
+    lancamentoInicial: Lancamento? = null,
     tipoInicial: String = "Despesa",
     modoCartao: Boolean = false,
     onDismiss: () -> Unit,
-    onSalvar: (Lancamento, CartaoCredito?) -> Unit
+    onSalvar: (Lancamento, Int, CartaoCredito?) -> Unit
 ) {
-    var tipo by remember(tipoInicial, modoCartao) { mutableStateOf(if (modoCartao) "Despesa" else tipoInicial) }
-    var valorFormatado by remember { mutableStateOf("") }
-    var descricao by remember { mutableStateOf("") }
-    var data by remember { mutableStateOf(FormatadorFinanceiro.dataHojeFormatada()) }
-    var categoria by remember(tipo) { mutableStateOf(FormatadorFinanceiro.categoriasParaTipo(tipo).first()) }
-    var pago by remember { mutableStateOf(true) }
-    var contaSelecionadaId by remember { mutableStateOf<Int?>(null) }
+    val editando = lancamentoInicial != null
+    var tipo by remember(lancamentoInicial, tipoInicial, modoCartao) {
+        mutableStateOf(
+            when {
+                lancamentoInicial != null -> lancamentoInicial.tipo
+                modoCartao -> "Despesa"
+                else -> tipoInicial
+            }
+        )
+    }
+    var valorFormatado by remember(lancamentoInicial) {
+        mutableStateOf(
+            if (lancamentoInicial != null) FormatadorFinanceiro.formatarMoeda(lancamentoInicial.valor) else ""
+        )
+    }
+    var descricao by remember(lancamentoInicial) {
+        mutableStateOf(lancamentoInicial?.descricao.orEmpty())
+    }
+    var data by remember(lancamentoInicial) {
+        mutableStateOf(lancamentoInicial?.data ?: FormatadorFinanceiro.dataHojeFormatada())
+    }
+    var categoria by remember(lancamentoInicial, tipo) {
+        mutableStateOf(
+            lancamentoInicial?.categoria ?: FormatadorFinanceiro.categoriasParaTipo(tipo).first()
+        )
+    }
+    var pago by remember(lancamentoInicial) { mutableStateOf(lancamentoInicial?.pago ?: true) }
+    var contaSelecionadaId by remember(lancamentoInicial) { mutableStateOf(lancamentoInicial?.contaId) }
     var cartaoSelecionado by remember(cartoes, modoCartao) {
-        mutableStateOf(if (modoCartao) cartoes.firstOrNull() else null)
+        mutableStateOf(if (modoCartao && !editando) cartoes.firstOrNull() else null)
+    }
+    var totalParcelas by remember { mutableIntStateOf(1) }
+    var parcelasTexto by remember { mutableStateOf("1") }
+    var tagsSelecionadas by remember(lancamentoInicial) {
+        mutableStateOf(
+            lancamentoInicial?.let { FormatadorFinanceiro.parseTags(it.tags).toSet() } ?: emptySet()
+        )
     }
     var erroMensagem by remember { mutableStateOf<String?>(null) }
 
-    val categoriasDisponiveis = remember(tipo, categoriasPersonalizadas) {
+    val categoriasDisponiveis = remember(tipo, categoriasPersonalizadas, lancamentoInicial) {
         val extras = categoriasPersonalizadas.filter { it.tipo == tipo }.map { it.nome }
-        (FormatadorFinanceiro.categoriasParaTipo(tipo) + extras).distinct()
+        val inicial = listOfNotNull(lancamentoInicial?.categoria?.takeIf { it.isNotBlank() })
+        (FormatadorFinanceiro.categoriasParaTipo(tipo) + extras + inicial).distinct()
     }
 
     LaunchedEffect(tipo, categoriasDisponiveis) {
         if (categoria !in categoriasDisponiveis) {
             categoria = categoriasDisponiveis.first()
         }
+        if (tipo != "Despesa") {
+            totalParcelas = 1
+            parcelasTexto = "1"
+        }
     }
 
     val tituloDialog = when {
+        editando -> "Editar Lançamento"
         modoCartao -> "Despesa no Cartão"
         tipo == "Receita" -> "Nova Receita"
         else -> "Nova Despesa"
@@ -199,6 +235,79 @@ fun NovoLancamentoDialog(
                     }
                 }
 
+                if (!editando && tipo == "Despesa") {
+                    Text(
+                        text = "Parcelamento",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val presets = listOf(1, 2, 3, 6, 12)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        presets.forEach { qtd ->
+                            FilterChip(
+                                selected = totalParcelas == qtd,
+                                onClick = {
+                                    totalParcelas = qtd
+                                    parcelasTexto = qtd.toString()
+                                },
+                                label = { Text(if (qtd == 1) "À vista" else "${qtd}x") }
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = parcelasTexto,
+                            onValueChange = { entrada ->
+                                val dig = entrada.filter(Char::isDigit).take(2)
+                                parcelasTexto = dig
+                                totalParcelas = (dig.toIntOrNull() ?: 1).coerceIn(1, 48)
+                            },
+                            label = { Text("Parcelas (1 a 48)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.width(150.dp)
+                        )
+                        val valorTotal = FormatadorFinanceiro.parseCentavosParaDouble(valorFormatado)
+                        if (totalParcelas > 1 && valorTotal > 0.0) {
+                            Text(
+                                text = "${totalParcelas}x de ${FormatadorFinanceiro.formatarMoeda(valorTotal / totalParcelas)}\n(próximas como pendentes)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                if (tagsDisponiveis.isNotEmpty()) {
+                    Text(
+                        text = "Tags (opcional)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        tagsDisponiveis.forEach { tag ->
+                            val marcada = tag in tagsSelecionadas
+                            FilterChip(
+                                selected = marcada,
+                                onClick = {
+                                    tagsSelecionadas = if (marcada) tagsSelecionadas - tag else tagsSelecionadas + tag
+                                },
+                                label = { Text("#$tag", style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -238,20 +347,24 @@ fun NovoLancamentoDialog(
                         descLimpa.isEmpty() -> erroMensagem = "Informe uma descrição."
                         FormatadorFinanceiro.parseData(data) == null -> erroMensagem = "Selecione uma data válida."
                         else -> {
-                            val descFinal = if (modoCartao && cartaoSelecionado != null) {
+                            val descFinal = if (!editando && modoCartao && cartaoSelecionado != null) {
                                 "$descLimpa (${cartaoSelecionado!!.nome})"
                             } else descLimpa
+                            val lancamentoFinal = Lancamento(
+                                id = lancamentoInicial?.id ?: 0,
+                                valor = valor,
+                                descricao = descFinal,
+                                data = data,
+                                tipo = if (modoCartao && !editando) "Despesa" else tipo,
+                                categoria = categoria,
+                                pago = pago,
+                                contaId = if (modoCartao && !editando) null else contaSelecionadaId,
+                                tags = FormatadorFinanceiro.formatarTags(tagsSelecionadas)
+                            )
                             onSalvar(
-                                Lancamento(
-                                    valor = valor,
-                                    descricao = descFinal,
-                                    data = data,
-                                    tipo = if (modoCartao) "Despesa" else tipo,
-                                    categoria = categoria,
-                                    pago = pago,
-                                    contaId = if (modoCartao) null else contaSelecionadaId
-                                ),
-                                if (modoCartao) cartaoSelecionado else null
+                                lancamentoFinal,
+                                if (editando) 1 else totalParcelas,
+                                if (modoCartao && !editando) cartaoSelecionado else null
                             )
                         }
                     }
@@ -783,6 +896,86 @@ fun TransferenciaDialog(
                 }
             ) {
                 Text("Transferir")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun OrcamentoCategoriaDialog(
+    categoriasDisponiveis: List<String>,
+    orcamentosAtuais: Map<String, Double>,
+    onDismiss: () -> Unit,
+    onSalvar: (String, Double) -> Unit
+) {
+    var categoriaSelecionada by remember { mutableStateOf(categoriasDisponiveis.firstOrNull() ?: "Alimentação") }
+    var limiteTexto by remember(categoriaSelecionada) {
+        val existente = orcamentosAtuais[categoriaSelecionada]
+        mutableStateOf(if (existente != null && existente > 0) FormatadorFinanceiro.formatarMoeda(existente) else "")
+    }
+    var erro by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Orçamento por Categoria", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Escolha a categoria de despesa:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    categoriasDisponiveis.forEach { cat ->
+                        FilterChip(
+                            selected = categoriaSelecionada == cat,
+                            onClick = {
+                                categoriaSelecionada = cat
+                                erro = null
+                            },
+                            label = { Text(cat, style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+                }
+
+                CampoValorMonetario(
+                    valorFormatado = limiteTexto,
+                    onValorChange = {
+                        limiteTexto = it
+                        erro = null
+                    },
+                    label = "Limite mensal para $categoriaSelecionada"
+                )
+
+                if (erro != null) {
+                    Text(erro!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val valor = FormatadorFinanceiro.parseCentavosParaDouble(limiteTexto)
+                    if (valor <= 0.0) {
+                        erro = "Informe um limite mensal maior que zero."
+                    } else {
+                        onSalvar(categoriaSelecionada, valor)
+                    }
+                }
+            ) {
+                Text("Salvar limite")
             }
         },
         dismissButton = {

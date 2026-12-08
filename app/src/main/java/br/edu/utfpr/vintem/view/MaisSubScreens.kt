@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import br.edu.utfpr.vintem.model.CartaoCredito
 import br.edu.utfpr.vintem.model.ContaBancaria
 import br.edu.utfpr.vintem.model.Lancamento
+import br.edu.utfpr.vintem.model.Objetivo
 import br.edu.utfpr.vintem.ui.theme.AmberWarning
 import br.edu.utfpr.vintem.ui.theme.DespesaRed
 import br.edu.utfpr.vintem.ui.theme.ReceitaGreen
@@ -55,6 +56,7 @@ enum class MaisSubTela(val titulo: String) {
     TAGS("Tags"),
     IMPORTAR("Importar Dados"),
     EXPORTAR("Exportar Relatório"),
+    BACKUP("Backup e Restauração"),
     CARDS_INICIO("Cards da Tela Inicial"),
     CALCULADORAS("Calculadoras"),
     MODO_VIAGEM("Modo Viagem"),
@@ -571,6 +573,9 @@ fun TagsSubScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ImportarDadosSubScreen(
+    lancamentosExistentes: List<Lancamento>,
+    contas: List<ContaBancaria>,
+    categoriasPersonalizadas: List<CategoriaPersonalizada>,
     capturaAutomaticaAtiva: Boolean,
     bancosMonitorados: Set<String>,
     ultimaCaptura: String?,
@@ -586,7 +591,18 @@ fun ImportarDadosSubScreen(
     }
     var mostrarBancos by remember { mutableStateOf(false) }
     var mostrarDialogSms by remember { mutableStateOf(false) }
+    var revisaoOrigem by remember { mutableStateOf<String?>(null) }
+    var itensParaRevisar by remember { mutableStateOf<List<Lancamento>>(emptyList()) }
     var statusMensagem by remember { mutableStateOf<String?>(null) }
+
+    fun abrirRevisao(origem: String, itens: List<Lancamento>) {
+        if (itens.isEmpty()) {
+            statusMensagem = "Nenhum lançamento válido encontrado no arquivo $origem."
+        } else {
+            revisaoOrigem = origem
+            itensParaRevisar = itens
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -608,40 +624,19 @@ fun ImportarDadosSubScreen(
     val ofxLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val texto = lerTextoUri(uri)
-        val itens = texto?.let { ImportExportManager.parsearOfx(it) }.orEmpty()
-        if (itens.isEmpty()) {
-            statusMensagem = "Nenhum lançamento válido encontrado no arquivo OFX."
-        } else {
-            onImportarLancamentos(itens) { qtd ->
-                statusMensagem = "$qtd lançamento(s) importado(s) do arquivo OFX com sucesso!"
-            }
-        }
+        abrirRevisao("OFX", texto?.let { ImportExportManager.parsearOfx(it) }.orEmpty())
     }
 
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val texto = lerTextoUri(uri)
-        val itens = texto?.let { ImportExportManager.parsearCsv(it) }.orEmpty()
-        if (itens.isEmpty()) {
-            statusMensagem = "Nenhum lançamento válido encontrado no arquivo CSV."
-        } else {
-            onImportarLancamentos(itens) { qtd ->
-                statusMensagem = "$qtd lançamento(s) importado(s) do arquivo CSV com sucesso!"
-            }
-        }
+        abrirRevisao("CSV", texto?.let { ImportExportManager.parsearCsv(it) }.orEmpty())
     }
 
     val xlsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val texto = lerTextoUri(uri)
-        val itens = texto?.let { ImportExportManager.parsearXlsTexto(it) }.orEmpty()
-        if (itens.isEmpty()) {
-            statusMensagem = "Nenhum lançamento válido encontrado no arquivo XLS."
-        } else {
-            onImportarLancamentos(itens) { qtd ->
-                statusMensagem = "$qtd lançamento(s) importado(s) da planilha XLS com sucesso!"
-            }
-        }
+        abrirRevisao("XLS", texto?.let { ImportExportManager.parsearXlsTexto(it) }.orEmpty())
     }
 
     Column(
@@ -926,20 +921,140 @@ fun ImportarDadosSubScreen(
                     enabled = preview != null,
                     onClick = {
                         preview?.let { item ->
-                            onImportarLancamentos(listOf(item)) {
-                                statusMensagem = "Lançamento \"${item.descricao}\" importado via Notificação/SMS!"
-                                mostrarDialogSms = false
-                            }
+                            mostrarDialogSms = false
+                            abrirRevisao("SMS/Notificação", listOf(item))
                         }
                     }
                 ) {
-                    Text("Importar")
+                    Text("Revisar e importar")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { mostrarDialogSms = false }) { Text("Cancelar") }
             }
         )
+    }
+
+    revisaoOrigem?.let { origem ->
+        val duplicados = remember(itensParaRevisar, lancamentosExistentes) {
+            ImportExportManager.encontrarIndicesDuplicados(itensParaRevisar, lancamentosExistentes)
+        }
+        RevisaoImportacaoDialog(
+            origemTitulo = origem,
+            itensIniciais = itensParaRevisar,
+            indicesDuplicados = duplicados,
+            contas = contas,
+            categoriasPersonalizadas = categoriasPersonalizadas,
+            onDismiss = {
+                revisaoOrigem = null
+                itensParaRevisar = emptyList()
+            },
+            onConfirmarImportacao = { selecionados ->
+                val origemAtual = origem
+                revisaoOrigem = null
+                itensParaRevisar = emptyList()
+                onImportarLancamentos(selecionados) { qtd ->
+                    statusMensagem = "$qtd lançamento(s) importado(s) ($origemAtual) com categorias revisadas!"
+                }
+            }
+        )
+    }
+}
+
+// ==================================================
+// 6B. BACKUP E RESTAURAÇÃO JSON
+// ==================================================
+@Composable
+fun BackupRestauracaoSubScreen(
+    lancamentos: List<Lancamento>,
+    contas: List<ContaBancaria>,
+    cartoes: List<CartaoCredito>,
+    objetivos: List<Objetivo>,
+    onRestaurarBackup: (BackupVintem, (String) -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    var mensagem by remember { mutableStateOf<String?>(null) }
+
+    val restaurarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val texto = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            val backup = texto?.let { ImportExportManager.parsearBackupJson(it) }
+            if (backup == null) {
+                mensagem = "Arquivo JSON inválido ou não pertence ao Vintém."
+            } else {
+                onRestaurarBackup(backup) { resumo ->
+                    mensagem = resumo
+                }
+            }
+        } catch (e: Exception) {
+            mensagem = "Erro ao ler arquivo de backup: ${e.message}"
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Dados prontos para backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "${lancamentos.size} lançamento(s) • ${contas.size} conta(s) • ${cartoes.size} cartão(ões) • ${objetivos.size} objetivo(s)",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        ImportOptionCard(
+            titulo = "Exportar Backup Completo (.json)",
+            subtitulo = "Salva e compartilha todos os seus dados para guardar no Drive, e-mail ou PC",
+            icon = Icons.Default.CloudUpload,
+            onClick = {
+                try {
+                    val file = ImportExportManager.exportarBackupJson(
+                        context = context,
+                        lancamentos = lancamentos,
+                        contas = contas,
+                        cartoes = cartoes,
+                        objetivos = objetivos
+                    )
+                    ImportExportManager.compartilharArquivo(context, file, "application/json")
+                    mensagem = "Backup gerado com sucesso (${file.name})."
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Erro ao gerar backup: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+
+        ImportOptionCard(
+            titulo = "Restaurar de arquivo (.json)",
+            subtitulo = "Importa lançamentos (sem duplicar), contas, cartões e objetivos",
+            icon = Icons.Default.CloudDownload,
+            onClick = { restaurarLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }
+        )
+
+        mensagem?.let { msg ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        }
     }
 }
 

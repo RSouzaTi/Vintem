@@ -13,5 +13,6 @@ data class Lancamento(
     val tipo: String, // "Receita" ou "Despesa"
     val categoria: String,
     @ColumnInfo(defaultValue = "1") val pago: Boolean = true,
-    val contaId: Int? = null
+    val contaId: Int? = null,
+    @ColumnInfo(defaultValue = "") val tags: String = ""
 )

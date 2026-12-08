@@ -465,7 +465,8 @@ fun CalendarioSubScreen(
     mesSelecionado: MesAno,
     onMesAnterior: () -> Unit,
     onProximoMes: () -> Unit,
-    lancamentos: List<Lancamento>
+    lancamentos: List<Lancamento>,
+    onEditarLancamento: (Lancamento) -> Unit = {}
 ) {
     val cal = remember(mesSelecionado) {
         Calendar.getInstance().apply {
@@ -627,7 +628,9 @@ fun CalendarioSubScreen(
             items(lancamentosDoDia, key = { it.id }) { item ->
                 val isRec = item.tipo == "Receita"
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onEditarLancamento(item) },
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {

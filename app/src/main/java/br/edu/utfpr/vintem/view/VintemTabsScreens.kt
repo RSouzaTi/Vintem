@@ -49,17 +49,20 @@ fun TransacoesScreen(
     onMesAnterior: () -> Unit,
     onProximoMes: () -> Unit,
     lancamentos: List<Lancamento>,
+    tagsDisponiveis: List<String> = emptyList(),
     filtroAtual: FiltroTransacao,
     onFiltroChange: (FiltroTransacao) -> Unit,
     onAlternarPago: (Lancamento) -> Unit,
+    onEditar: (Lancamento) -> Unit,
     onDeletar: (Lancamento) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var busca by remember { mutableStateOf("") }
     var filtrarPorMes by remember { mutableStateOf(true) }
+    var tagFiltro by remember { mutableStateOf<String?>(null) }
     var lancamentoParaExcluir by remember { mutableStateOf<Lancamento?>(null) }
 
-    val listaFiltrada = remember(lancamentos, mesSelecionado, filtrarPorMes, filtroAtual, busca) {
+    val listaFiltrada = remember(lancamentos, mesSelecionado, filtrarPorMes, filtroAtual, busca, tagFiltro) {
         lancamentos.filter { item ->
             val okMes = !filtrarPorMes || mesSelecionado.pertenceAoMes(item.data)
             val okTipo = when (filtroAtual) {
@@ -68,11 +71,14 @@ fun TransacoesScreen(
                 FiltroTransacao.DESPESAS -> item.tipo == "Despesa"
                 FiltroTransacao.PENDENTES -> !item.pago
             }
+            val tagsItem = FormatadorFinanceiro.parseTags(item.tags)
+            val okTag = tagFiltro == null || tagsItem.any { it.equals(tagFiltro, ignoreCase = true) }
             val termo = busca.trim()
             val okBusca = termo.isEmpty() ||
                 item.descricao.contains(termo, ignoreCase = true) ||
-                item.categoria.contains(termo, ignoreCase = true)
-            okMes && okTipo && okBusca
+                item.categoria.contains(termo, ignoreCase = true) ||
+                item.tags.contains(termo, ignoreCase = true)
+            okMes && okTipo && okTag && okBusca
         }
     }
 
@@ -149,6 +155,26 @@ fun TransacoesScreen(
             }
         }
 
+        if (tagsDisponiveis.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = tagFiltro == null,
+                        onClick = { tagFiltro = null },
+                        label = { Text("Todas #tags", style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+                items(tagsDisponiveis) { tag ->
+                    FilterChip(
+                        selected = tagFiltro == tag,
+                        onClick = { tagFiltro = if (tagFiltro == tag) null else tag },
+                        label = { Text("#$tag", style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(10.dp))
 
         if (listaFiltrada.isEmpty()) {
@@ -182,6 +208,7 @@ fun TransacoesScreen(
                     LancamentoRowCard(
                         lancamento = lancamento,
                         onAlternarPago = { onAlternarPago(lancamento) },
+                        onEditar = { onEditar(lancamento) },
                         onPedirExclusao = { lancamentoParaExcluir = lancamento }
                     )
                 }
@@ -218,14 +245,18 @@ fun TransacoesScreen(
 private fun LancamentoRowCard(
     lancamento: Lancamento,
     onAlternarPago: () -> Unit,
+    onEditar: () -> Unit,
     onPedirExclusao: () -> Unit
 ) {
     val isReceita = lancamento.tipo == "Receita"
     val corValor = if (isReceita) ReceitaGreen else DespesaRed
     val prefixo = if (isReceita) "+ " else "- "
+    val tags = remember(lancamento.tags) { FormatadorFinanceiro.parseTags(lancamento.tags) }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEditar),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -287,6 +318,24 @@ private fun LancamentoRowCard(
                         }
                     }
                 }
+                if (tags.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        tags.take(3).forEach { tag ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            ) {
+                                Text(
+                                    text = "#$tag",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.width(8.dp))
@@ -298,16 +347,29 @@ private fun LancamentoRowCard(
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyMedium
                 )
-                IconButton(
-                    onClick = onPedirExclusao,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Excluir",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onEditar,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Editar",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onPedirExclusao,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Excluir",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -316,20 +378,156 @@ private fun LancamentoRowCard(
 
 @Composable
 fun PlanejamentoScreen(
+    mesSelecionado: MesAno,
+    lancamentos: List<Lancamento>,
     objetivos: List<Objetivo>,
     resumoMensal: List<ResumoMensal>,
+    orcamentos: Map<String, Double>,
     onCriarObjetivo: () -> Unit,
     onAportarObjetivo: (Objetivo) -> Unit,
     onDeletarObjetivo: (Objetivo) -> Unit,
+    onDefinirOrcamento: () -> Unit,
+    onRemoverOrcamento: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var objetivoParaExcluir by remember { mutableStateOf<Objetivo?>(null) }
+
+    val gastosPorCategoriaMes = remember(lancamentos, mesSelecionado) {
+        lancamentos
+            .filter {
+                it.tipo == "Despesa" &&
+                    it.categoria != "Transferência" &&
+                    mesSelecionado.pertenceAoMes(it.data)
+            }
+            .groupBy { it.categoria }
+            .mapValues { (_, itens) -> itens.sumOf { it.valor } }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item(key = "header_orcamentos") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Orçamento por Categoria",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = mesSelecionado.tituloCompleto(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = onDefinirOrcamento,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Limite")
+                }
+            }
+        }
+
+        if (orcamentos.isEmpty()) {
+            item(key = "orcamento_vazio") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Text(
+                        text = "Defina tetos de gasto por categoria (ex: Alimentação, Lazer) para acompanhar alertas visuais ao longo do mês.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        } else {
+            items(orcamentos.entries.toList(), key = { "orc_${it.key}" }) { (cat, limite) ->
+                val gasto = gastosPorCategoriaMes[cat] ?: 0.0
+                val frac = if (limite > 0) (gasto / limite).toFloat() else 0f
+                val pct = (frac * 100f).roundToInt()
+                val corBarra = when {
+                    frac >= 1f -> DespesaRed
+                    frac >= 0.75f -> AmberWarning
+                    else -> ReceitaGreen
+                }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(cat, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (frac >= 1f) "$pct% • Excedido" else "$pct%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = corBarra
+                                )
+                                IconButton(
+                                    onClick = { onRemoverOrcamento(cat) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Remover limite",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { frac.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = corBarra,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Gasto: ${FormatadorFinanceiro.formatarMoeda(gasto)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = corBarra
+                            )
+                            Text(
+                                text = "Limite: ${FormatadorFinanceiro.formatarMoeda(limite)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "header_objetivos") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -659,6 +857,13 @@ fun MaisScreen(
                         subtitulo = "Gerar e compartilhar em XLS, CSV ou PDF",
                         icon = Icons.Default.FileDownload,
                         onClick = { onAbrirSubTela(MaisSubTela.EXPORTAR) }
+                    )
+                    HorizontalDivider()
+                    MaisMenuRow(
+                        titulo = "Backup e Restauração",
+                        subtitulo = "Exportar ou restaurar todos os dados em JSON",
+                        icon = Icons.Default.CloudSync,
+                        onClick = { onAbrirSubTela(MaisSubTela.BACKUP) }
                     )
                     HorizontalDivider()
                     MaisMenuRow(

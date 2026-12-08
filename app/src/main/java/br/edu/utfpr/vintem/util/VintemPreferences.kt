@@ -170,4 +170,30 @@ class VintemPreferences(context: Context) {
             .apply()
         return false
     }
+
+    // Orçamento mensal por categoria
+
+    fun carregarOrcamentos(): Map<String, Double> {
+        val raw = prefs.getString("orcamentos_categoria", "").orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        val mapa = linkedMapOf<String, Double>()
+        raw.split("\n").forEach { linha ->
+            val partes = linha.split("|")
+            if (partes.size == 2) {
+                val cat = partes[0].trim()
+                val valor = partes[1].toDoubleOrNull()
+                if (cat.isNotEmpty() && valor != null && valor > 0.0) {
+                    mapa[cat] = valor
+                }
+            }
+        }
+        return mapa
+    }
+
+    fun salvarOrcamentos(orcamentos: Map<String, Double>) {
+        val serialized = orcamentos.entries
+            .filter { it.key.isNotBlank() && it.value > 0.0 }
+            .joinToString("\n") { "${it.key.replace("|", "").replace("\n", " ").trim()}|${it.value}" }
+        prefs.edit().putString("orcamentos_categoria", serialized).apply()
+    }
 }

@@ -12,8 +12,11 @@ import br.edu.utfpr.vintem.model.Lancamento
 import br.edu.utfpr.vintem.model.Objetivo
 import br.edu.utfpr.vintem.model.ResumoMensal
 import br.edu.utfpr.vintem.repository.LancamentoRepository
+import br.edu.utfpr.vintem.util.BackupVintem
 import br.edu.utfpr.vintem.util.CategoriaPersonalizada
 import br.edu.utfpr.vintem.util.ConfigCardsInicio
+import br.edu.utfpr.vintem.util.FormatadorFinanceiro
+import br.edu.utfpr.vintem.util.ImportExportManager
 import br.edu.utfpr.vintem.util.LembreteDiarioConfig
 import br.edu.utfpr.vintem.util.LembreteScheduler
 import br.edu.utfpr.vintem.util.ModoViagemConfig
@@ -60,6 +63,9 @@ class LancamentoViewModel(application: Application) : AndroidViewModel(applicati
     private val _ultimaCapturaNotificacao = MutableStateFlow(preferences.carregarUltimaCaptura())
     val ultimaCapturaNotificacao: StateFlow<String?> = _ultimaCapturaNotificacao.asStateFlow()
 
+    private val _orcamentosPorCategoria = MutableStateFlow(preferences.carregarOrcamentos())
+    val orcamentosPorCategoria: StateFlow<Map<String, Double>> = _orcamentosPorCategoria.asStateFlow()
+
     init {
         val db = AppDatabase.getDatabase(application)
         repository = LancamentoRepository(
@@ -84,14 +90,50 @@ class LancamentoViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun registrarDespesaCartao(lancamento: Lancamento, cartao: CartaoCredito?) = viewModelScope.launch {
+        registrarLancamentoComParcelas(lancamento, totalParcelas = 1, cartao = cartao)
+    }
+
+    fun registrarLancamentoComParcelas(
+        lancamento: Lancamento,
+        totalParcelas: Int,
+        cartao: CartaoCredito? = null
+    ) = viewModelScope.launch {
+        val parcelas = FormatadorFinanceiro.gerarParcelas(lancamento, totalParcelas)
         withContext(NonCancellable) {
-            repository.insert(lancamento)
+            parcelas.forEach { repository.insert(it) }
             if (cartao != null) {
+                val valorNaFaturaAtual = parcelas.first().valor
                 repository.atualizarCartao(
-                    cartao.copy(faturaAtual = cartao.faturaAtual + lancamento.valor)
+                    cartao.copy(faturaAtual = cartao.faturaAtual + valorNaFaturaAtual)
                 )
             }
         }
+    }
+
+    fun restaurarBackup(
+        backup: BackupVintem,
+        lancamentosAtuais: List<Lancamento>,
+        onConcluido: (String) -> Unit
+    ) = viewModelScope.launch {
+        var novosLancamentos = 0
+        withContext(NonCancellable) {
+            val duplicados = ImportExportManager.encontrarIndicesDuplicados(
+                novos = backup.lancamentos,
+                existentes = lancamentosAtuais
+            )
+            backup.lancamentos.forEachIndexed { idx, item ->
+                if (idx !in duplicados) {
+                    repository.insert(item.copy(id = 0))
+                    novosLancamentos++
+                }
+            }
+            backup.contas.forEach { repository.insertConta(it.copy(id = 0)) }
+            backup.cartoes.forEach { repository.insertCartao(it.copy(id = 0)) }
+            backup.objetivos.forEach { repository.insertObjetivo(it.copy(id = 0)) }
+        }
+        onConcluido(
+            "Restaurado: $novosLancamentos lançamento(s), ${backup.contas.size} conta(s), ${backup.cartoes.size} cartão(ões) e ${backup.objetivos.size} objetivo(s)."
+        )
     }
 
     fun registrarTransferencia(
@@ -254,5 +296,19 @@ class LancamentoViewModel(application: Application) : AndroidViewModel(applicati
 
     fun recarregarUltimaCaptura() {
         _ultimaCapturaNotificacao.value = preferences.carregarUltimaCaptura()
+    }
+
+    fun definirOrcamento(categoria: String, limite: Double) {
+        val catLimpa = categoria.trim()
+        if (catLimpa.isEmpty() || limite <= 0.0) return
+        val novo = _orcamentosPorCategoria.value.toMutableMap().apply { put(catLimpa, limite) }
+        _orcamentosPorCategoria.value = novo
+        preferences.salvarOrcamentos(novo)
+    }
+
+    fun removerOrcamento(categoria: String) {
+        val novo = _orcamentosPorCategoria.value.toMutableMap().apply { remove(categoria) }
+        _orcamentosPorCategoria.value = novo
+        preferences.salvarOrcamentos(novo)
     }
 }

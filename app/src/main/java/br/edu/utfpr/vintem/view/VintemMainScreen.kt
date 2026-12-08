@@ -35,13 +35,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.edu.utfpr.vintem.model.Lancamento
 import br.edu.utfpr.vintem.model.Objetivo
 import br.edu.utfpr.vintem.ui.theme.AmareloFarol
 import br.edu.utfpr.vintem.ui.theme.DespesaRed
 import br.edu.utfpr.vintem.ui.theme.OnAmareloFarol
 import br.edu.utfpr.vintem.ui.theme.ReceitaGreen
+import br.edu.utfpr.vintem.util.FormatadorFinanceiro
 import br.edu.utfpr.vintem.util.MesAno
 import br.edu.utfpr.vintem.viewmodel.LancamentoViewModel
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 enum class VintemTab(val titulo: String, val labelCurto: String, val icon: ImageVector) {
@@ -78,6 +81,10 @@ fun VintemMainScreen(
     val capturaNotificacoesAtiva by viewModel.capturaNotificacoesAtiva.collectAsState()
     val bancosMonitorados by viewModel.bancosMonitorados.collectAsState()
     val ultimaCapturaNotificacao by viewModel.ultimaCapturaNotificacao.collectAsState()
+    val orcamentos by viewModel.orcamentosPorCategoria.collectAsState()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     var abaSelecionada by remember { mutableStateOf(VintemTab.PRINCIPAL) }
     var maisSubTela by remember { mutableStateOf<MaisSubTela?>(null) }
@@ -87,10 +94,12 @@ fun VintemMainScreen(
 
     var menuAcoesRapidasAberto by remember { mutableStateOf(false) }
     var acaoRapidaDialog by remember { mutableStateOf<AcaoRapidaDialog?>(null) }
+    var lancamentoParaEditar by remember { mutableStateOf<Lancamento?>(null) }
 
     var mostrarNovaConta by remember { mutableStateOf(false) }
     var mostrarNovoCartao by remember { mutableStateOf(false) }
     var mostrarNovoObjetivo by remember { mutableStateOf(false) }
+    var mostrarOrcamentoDialog by remember { mutableStateOf(false) }
     var objetivoParaAporte by remember { mutableStateOf<Objetivo?>(null) }
 
     val exibindoSubTela = abaSelecionada == VintemTab.MAIS && maisSubTela != null
@@ -111,6 +120,7 @@ fun VintemMainScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -170,6 +180,7 @@ fun VintemMainScreen(
                     objetivos = objetivos,
                     configCards = configCards,
                     modoViagem = modoViagem,
+                    orcamentos = orcamentos,
                     ocultarValores = ocultarValores,
                     onToggleVisibilidade = { ocultarValores = !ocultarValores },
                     onMarcarPago = { viewModel.alternarStatusPago(it) },
@@ -188,18 +199,38 @@ fun VintemMainScreen(
                     onMesAnterior = { mesSelecionado = mesSelecionado.anterior() },
                     onProximoMes = { mesSelecionado = mesSelecionado.proximo() },
                     lancamentos = lancamentos,
+                    tagsDisponiveis = tags,
                     filtroAtual = filtroTransacao,
                     onFiltroChange = { filtroTransacao = it },
                     onAlternarPago = { viewModel.alternarStatusPago(it) },
-                    onDeletar = { viewModel.deletar(it) }
+                    onEditar = { lancamentoParaEditar = it },
+                    onDeletar = { excluido ->
+                        viewModel.deletar(excluido)
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val res = snackbarHostState.showSnackbar(
+                                message = "\"${excluido.descricao}\" excluído",
+                                actionLabel = "Desfazer",
+                                duration = SnackbarDuration.Long
+                            )
+                            if (res == SnackbarResult.ActionPerformed) {
+                                viewModel.insert(excluido.copy(id = 0))
+                            }
+                        }
+                    }
                 )
 
                 VintemTab.PLANEJAMENTO -> PlanejamentoScreen(
+                    mesSelecionado = mesSelecionado,
+                    lancamentos = lancamentos,
                     objetivos = objetivos,
                     resumoMensal = resumoMensal,
+                    orcamentos = orcamentos,
                     onCriarObjetivo = { mostrarNovoObjetivo = true },
                     onAportarObjetivo = { objetivoParaAporte = it },
-                    onDeletarObjetivo = { viewModel.deletarObjetivo(it) }
+                    onDeletarObjetivo = { viewModel.deletarObjetivo(it) },
+                    onDefinirOrcamento = { mostrarOrcamentoDialog = true },
+                    onRemoverOrcamento = { viewModel.removerOrcamento(it) }
                 )
 
                 VintemTab.MAIS -> {
@@ -256,6 +287,9 @@ fun VintemMainScreen(
                         )
 
                         MaisSubTela.IMPORTAR -> ImportarDadosSubScreen(
+                            lancamentosExistentes = lancamentos,
+                            contas = contas,
+                            categoriasPersonalizadas = categoriasPersonalizadas,
                             capturaAutomaticaAtiva = capturaNotificacoesAtiva,
                             bancosMonitorados = bancosMonitorados,
                             ultimaCaptura = ultimaCapturaNotificacao,
@@ -269,6 +303,16 @@ fun VintemMainScreen(
 
                         MaisSubTela.EXPORTAR -> ExportarRelatorioSubScreen(
                             lancamentos = lancamentos
+                        )
+
+                        MaisSubTela.BACKUP -> BackupRestauracaoSubScreen(
+                            lancamentos = lancamentos,
+                            contas = contas,
+                            cartoes = cartoes,
+                            objetivos = objetivos,
+                            onRestaurarBackup = { backup, onDone ->
+                                viewModel.restaurarBackup(backup, lancamentos, onDone)
+                            }
                         )
 
                         MaisSubTela.CARDS_INICIO -> CardsTelaInicialSubScreen(
@@ -306,7 +350,8 @@ fun VintemMainScreen(
                             mesSelecionado = mesSelecionado,
                             onMesAnterior = { mesSelecionado = mesSelecionado.anterior() },
                             onProximoMes = { mesSelecionado = mesSelecionado.proximo() },
-                            lancamentos = lancamentos
+                            lancamentos = lancamentos,
+                            onEditarLancamento = { lancamentoParaEditar = it }
                         )
                     }
                 }
@@ -409,11 +454,12 @@ fun VintemMainScreen(
             NovoLancamentoDialog(
                 contas = contas,
                 categoriasPersonalizadas = categoriasPersonalizadas,
+                tagsDisponiveis = tags,
                 tipoInicial = "Receita",
                 modoCartao = false,
                 onDismiss = { acaoRapidaDialog = null },
-                onSalvar = { novo, _ ->
-                    viewModel.insert(novo)
+                onSalvar = { novo, parcelas, _ ->
+                    viewModel.registrarLancamentoComParcelas(novo, parcelas)
                     acaoRapidaDialog = null
                 }
             )
@@ -424,11 +470,12 @@ fun VintemMainScreen(
                 contas = contas,
                 cartoes = cartoes,
                 categoriasPersonalizadas = categoriasPersonalizadas,
+                tagsDisponiveis = tags,
                 tipoInicial = "Despesa",
                 modoCartao = true,
                 onDismiss = { acaoRapidaDialog = null },
-                onSalvar = { novo, cartao ->
-                    viewModel.registrarDespesaCartao(novo, cartao)
+                onSalvar = { novo, parcelas, cartao ->
+                    viewModel.registrarLancamentoComParcelas(novo, parcelas, cartao)
                     acaoRapidaDialog = null
                 }
             )
@@ -438,17 +485,49 @@ fun VintemMainScreen(
             NovoLancamentoDialog(
                 contas = contas,
                 categoriasPersonalizadas = categoriasPersonalizadas,
+                tagsDisponiveis = tags,
                 tipoInicial = "Despesa",
                 modoCartao = false,
                 onDismiss = { acaoRapidaDialog = null },
-                onSalvar = { novo, _ ->
-                    viewModel.insert(novo)
+                onSalvar = { novo, parcelas, _ ->
+                    viewModel.registrarLancamentoComParcelas(novo, parcelas)
                     acaoRapidaDialog = null
                 }
             )
         }
 
         null -> Unit
+    }
+
+    lancamentoParaEditar?.let { itemEditando ->
+        NovoLancamentoDialog(
+            contas = contas,
+            cartoes = cartoes,
+            categoriasPersonalizadas = categoriasPersonalizadas,
+            tagsDisponiveis = tags,
+            lancamentoInicial = itemEditando,
+            onDismiss = { lancamentoParaEditar = null },
+            onSalvar = { atualizado, _, _ ->
+                viewModel.atualizarLancamento(atualizado)
+                lancamentoParaEditar = null
+            }
+        )
+    }
+
+    if (mostrarOrcamentoDialog) {
+        val categoriasDespesa = remember(categoriasPersonalizadas) {
+            val extras = categoriasPersonalizadas.filter { it.tipo == "Despesa" }.map { it.nome }
+            (FormatadorFinanceiro.categoriasDespesa + extras).distinct()
+        }
+        OrcamentoCategoriaDialog(
+            categoriasDisponiveis = categoriasDespesa,
+            orcamentosAtuais = orcamentos,
+            onDismiss = { mostrarOrcamentoDialog = false },
+            onSalvar = { cat, limite ->
+                viewModel.definirOrcamento(cat, limite)
+                mostrarOrcamentoDialog = false
+            }
+        )
     }
 
     if (mostrarNovaConta) {

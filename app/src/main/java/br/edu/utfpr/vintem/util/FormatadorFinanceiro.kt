@@ -89,6 +89,51 @@ object FormatadorFinanceiro {
         if (dia !in 1..31 || mes !in 1..12 || ano < 1900) return null
         return Triple(dia, mes, ano)
     }
+
+    fun avancarMeses(data: String, mesesAdicionais: Int): String {
+        val parsed = parseData(data) ?: return data
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, parsed.third)
+            set(Calendar.MONTH, parsed.second - 1)
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, mesesAdicionais)
+            val maxDia = getActualMaximum(Calendar.DAY_OF_MONTH)
+            set(Calendar.DAY_OF_MONTH, parsed.first.coerceAtMost(maxDia))
+        }
+        return formatarData(
+            dia = cal.get(Calendar.DAY_OF_MONTH),
+            mes = cal.get(Calendar.MONTH) + 1,
+            ano = cal.get(Calendar.YEAR)
+        )
+    }
+
+    fun gerarParcelas(
+        base: br.edu.utfpr.vintem.model.Lancamento,
+        totalParcelas: Int
+    ): List<br.edu.utfpr.vintem.model.Lancamento> {
+        val qtd = totalParcelas.coerceIn(1, 48)
+        if (qtd == 1) return listOf(base)
+
+        val valorParcela = kotlin.math.round((base.valor / qtd) * 100.0) / 100.0
+        val diferencaCentavos = kotlin.math.round((base.valor - valorParcela * qtd) * 100.0) / 100.0
+
+        return (1..qtd).map { parcela ->
+            val valorAtual = if (parcela == 1) valorParcela + diferencaCentavos else valorParcela
+            base.copy(
+                id = 0,
+                valor = valorAtual,
+                descricao = "${base.descricao} ($parcela/$qtd)",
+                data = avancarMeses(base.data, parcela - 1),
+                pago = if (parcela == 1) base.pago else false
+            )
+        }
+    }
+
+    fun parseTags(tagsRaw: String): List<String> =
+        tagsRaw.split(",").map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct()
+
+    fun formatarTags(tags: Collection<String>): String =
+        tags.map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct().joinToString(",")
 }
 
 data class MesAno(val mes: Int, val ano: Int) {

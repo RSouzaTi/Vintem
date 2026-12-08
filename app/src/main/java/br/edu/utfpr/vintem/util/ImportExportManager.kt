@@ -8,10 +8,21 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import br.edu.utfpr.vintem.model.CartaoCredito
+import br.edu.utfpr.vintem.model.ContaBancaria
 import br.edu.utfpr.vintem.model.Lancamento
+import br.edu.utfpr.vintem.model.Objetivo
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToLong
+
+data class BackupVintem(
+    val lancamentos: List<Lancamento>,
+    val contas: List<ContaBancaria>,
+    val cartoes: List<CartaoCredito>,
+    val objetivos: List<Objetivo>
+)
 
 object ImportExportManager {
 
@@ -58,19 +69,14 @@ object ImportExportManager {
             ?: textoAposValor.takeIf { it.length >= 3 }?.take(45)
             ?: limpo.take(45)
 
-        val categoria = when {
-            isReceita -> "Outros"
-            lower.contains("uber") || lower.contains("99") || lower.contains("posto") -> "Transporte"
-            lower.contains("ifood") || lower.contains("mercado") || lower.contains("padaria") || lower.contains("restaurante") -> "Alimentação"
-            lower.contains("farmacia") || lower.contains("farmácia") || lower.contains("drogaria") -> "Saúde"
-            else -> "Outros"
-        }
+        val tipo = if (isReceita) "Receita" else "Despesa"
+        val categoria = inferirCategoria(limpo, tipo)
 
         return Lancamento(
             valor = valor,
             descricao = descricao,
             data = data,
-            tipo = if (isReceita) "Receita" else "Despesa",
+            tipo = tipo,
             categoria = categoria,
             pago = true
         )
@@ -107,12 +113,14 @@ object ImportExportManager {
                 ?: extrairTagOfx(bloco, "NAME")
                 ?: "Lançamento OFX"
 
+            val descLimpa = memo.trim().ifEmpty { "Lançamento OFX" }
+            val tipoOfx = if (amt > 0) "Receita" else "Despesa"
             Lancamento(
                 valor = abs(amt),
-                descricao = memo.trim().ifEmpty { "Lançamento OFX" },
+                descricao = descLimpa,
                 data = data,
-                tipo = if (amt > 0) "Receita" else "Despesa",
-                categoria = "Outros",
+                tipo = tipoOfx,
+                categoria = inferirCategoria(descLimpa, tipoOfx),
                 pago = true
             )
         }
@@ -307,22 +315,250 @@ object ImportExportManager {
         return null
     }
 
-    private fun inferirCategoria(descricao: String, tipo: String): String {
+    fun inferirCategoria(descricao: String, tipo: String): String {
         val lower = normalizarCabecalho(descricao)
         return when {
-            lower.contains("rdb") || lower.contains("cdb") || lower.contains("invest") || lower.contains("tesouro") -> "Investimentos"
-            tipo == "Receita" && (lower.contains("salario") || lower.contains("pagamento folha")) -> "Salário"
+            lower.contains("rdb") || lower.contains("cdb") || lower.contains("invest") ||
+                lower.contains("tesouro") || lower.contains("rendimento") -> "Investimentos"
+            tipo == "Receita" && (lower.contains("salario") || lower.contains("pagamento folha") || lower.contains("proventos")) -> "Salário"
+            tipo == "Receita" && (lower.contains("estorno") || lower.contains("reembolso")) -> "Reembolso"
             tipo == "Receita" -> "Outros"
-            lower.contains("ifood") || lower.contains("mercado") || lower.contains("padaria") ||
-                lower.contains("restaurante") || lower.contains("lanchonete") -> "Alimentação"
+            lower.contains("ifood") || lower.contains("mercado") || lower.contains("supermercado") ||
+                lower.contains("padaria") || lower.contains("restaurante") || lower.contains("lanchonete") ||
+                lower.contains("acougue") || lower.contains("hortifruti") || lower.contains("cafe") -> "Alimentação"
             lower.contains("uber") || lower.contains("99") || lower.contains("posto") ||
-                lower.contains("combustivel") -> "Transporte"
-            lower.contains("farmacia") || lower.contains("drogaria") || lower.contains("clinica") -> "Saúde"
-            lower.contains("aluguel") || lower.contains("energia") || lower.contains("agua") ||
-                lower.contains("condominio") -> "Moradia"
-            lower.contains("netflix") || lower.contains("spotify") || lower.contains("amazon prime") -> "Assinaturas"
+                lower.contains("combustivel") || lower.contains("estacionamento") || lower.contains("pedagio") -> "Transporte"
+            lower.contains("farmacia") || lower.contains("drogaria") || lower.contains("clinica") ||
+                lower.contains("hospital") || lower.contains("medico") || lower.contains("dentista") -> "Saúde"
+            lower.contains("aluguel") || lower.contains("energia") || lower.contains("luz") ||
+                lower.contains("agua") || lower.contains("condominio") || lower.contains("internet") ||
+                lower.contains("vivo") || lower.contains("claro") || lower.contains("tim") -> "Moradia"
+            lower.contains("faculdade") || lower.contains("escola") || lower.contains("curso") ||
+                lower.contains("livraria") || lower.contains("udemy") || lower.contains("alura") -> "Educação"
+            lower.contains("netflix") || lower.contains("spotify") || lower.contains("amazon prime") ||
+                lower.contains("disney") || lower.contains("youtube") || lower.contains("icloud") -> "Assinaturas"
+            lower.contains("cinema") || lower.contains("ingresso") || lower.contains("steam") ||
+                lower.contains("bar ") || lower.contains("show") -> "Lazer"
             else -> "Outros"
         }
+    }
+
+    /**
+     * Retorna os índices em [novos] que já possuem lançamento equivalente em [existentes]
+     * (mesma data, tipo, valor em centavos e descrição normalizada).
+     */
+    fun encontrarIndicesDuplicados(
+        novos: List<Lancamento>,
+        existentes: List<Lancamento>
+    ): Set<Int> {
+        val assinaturasExistentes = existentes.map { assinaturaLancamento(it) }.toHashSet()
+        val duplicados = mutableSetOf<Int>()
+        novos.forEachIndexed { index, item ->
+            val sig = assinaturaLancamento(item)
+            if (sig in assinaturasExistentes) {
+                duplicados.add(index)
+            }
+        }
+        return duplicados
+    }
+
+    fun assinaturaLancamento(item: Lancamento): String {
+        val centavos = (item.valor * 100.0).roundToLong()
+        val descNorm = item.descricao.trim().lowercase(Locale.ROOT)
+        return "${item.data.trim()}|${item.tipo}|$centavos|$descNorm"
+    }
+
+    // ========================
+    // BACKUP E RESTAURAÇÃO JSON
+    // ========================
+
+    fun gerarBackupJson(
+        lancamentos: List<Lancamento>,
+        contas: List<ContaBancaria>,
+        cartoes: List<CartaoCredito>,
+        objetivos: List<Objetivo>
+    ): String {
+        val sb = StringBuilder()
+        sb.appendLine("{")
+        sb.appendLine("""  "versao": 4,""")
+        sb.appendLine("""  "exportadoEm": "${escaparJson(FormatadorFinanceiro.dataHojeFormatada())}",""")
+
+        sb.appendLine("""  "lancamentos": [""")
+        lancamentos.forEachIndexed { i, l ->
+            val virgula = if (i < lancamentos.lastIndex) "," else ""
+            sb.appendLine(
+                """    {"valor":${String.format(Locale.US, "%.2f", l.valor)},"descricao":"${escaparJson(l.descricao)}","data":"${escaparJson(l.data)}","tipo":"${escaparJson(l.tipo)}","categoria":"${escaparJson(l.categoria)}","pago":${l.pago},"tags":"${escaparJson(l.tags)}"}$virgula"""
+            )
+        }
+        sb.appendLine("  ],")
+
+        sb.appendLine("""  "contas": [""")
+        contas.forEachIndexed { i, c ->
+            val virgula = if (i < contas.lastIndex) "," else ""
+            sb.appendLine(
+                """    {"nome":"${escaparJson(c.nome)}","instituicao":"${escaparJson(c.instituicao)}","saldoInicial":${String.format(Locale.US, "%.2f", c.saldoInicial)},"tipo":"${escaparJson(c.tipo)}","conectada":${c.conectada}}$virgula"""
+            )
+        }
+        sb.appendLine("  ],")
+
+        sb.appendLine("""  "cartoes": [""")
+        cartoes.forEachIndexed { i, c ->
+            val virgula = if (i < cartoes.lastIndex) "," else ""
+            sb.appendLine(
+                """    {"nome":"${escaparJson(c.nome)}","bandeira":"${escaparJson(c.bandeira)}","limite":${String.format(Locale.US, "%.2f", c.limite)},"faturaAtual":${String.format(Locale.US, "%.2f", c.faturaAtual)},"diaFechamento":${c.diaFechamento},"diaVencimento":${c.diaVencimento}}$virgula"""
+            )
+        }
+        sb.appendLine("  ],")
+
+        sb.appendLine("""  "objetivos": [""")
+        objetivos.forEachIndexed { i, o ->
+            val virgula = if (i < objetivos.lastIndex) "," else ""
+            sb.appendLine(
+                """    {"titulo":"${escaparJson(o.titulo)}","valorAlvo":${String.format(Locale.US, "%.2f", o.valorAlvo)},"valorAtual":${String.format(Locale.US, "%.2f", o.valorAtual)},"prazo":"${escaparJson(o.prazo)}"}$virgula"""
+            )
+        }
+        sb.appendLine("  ]")
+        sb.append("}")
+        return sb.toString()
+    }
+
+    fun parsearBackupJson(json: String): BackupVintem? {
+        if (!json.contains("\"lancamentos\"") && !json.contains("\"contas\"")) return null
+
+        val lancamentos = extrairObjetosArrayJson(json, "lancamentos").mapNotNull { obj ->
+            val valor = extrairNumeroJson(obj, "valor") ?: return@mapNotNull null
+            val descricao = extrairStringJson(obj, "descricao") ?: return@mapNotNull null
+            val data = extrairStringJson(obj, "data") ?: FormatadorFinanceiro.dataHojeFormatada()
+            val tipo = extrairStringJson(obj, "tipo") ?: "Despesa"
+            val categoria = extrairStringJson(obj, "categoria") ?: "Outros"
+            val pago = extrairBooleanJson(obj, "pago") ?: true
+            val tags = extrairStringJson(obj, "tags").orEmpty()
+            Lancamento(
+                valor = valor,
+                descricao = descricao,
+                data = data,
+                tipo = tipo,
+                categoria = categoria,
+                pago = pago,
+                tags = tags
+            )
+        }
+
+        val contas = extrairObjetosArrayJson(json, "contas").mapNotNull { obj ->
+            val nome = extrairStringJson(obj, "nome") ?: return@mapNotNull null
+            ContaBancaria(
+                nome = nome,
+                instituicao = extrairStringJson(obj, "instituicao") ?: "Banco",
+                saldoInicial = extrairNumeroJson(obj, "saldoInicial") ?: 0.0,
+                tipo = extrairStringJson(obj, "tipo") ?: "Conta Corrente",
+                conectada = extrairBooleanJson(obj, "conectada") ?: false
+            )
+        }
+
+        val cartoes = extrairObjetosArrayJson(json, "cartoes").mapNotNull { obj ->
+            val nome = extrairStringJson(obj, "nome") ?: return@mapNotNull null
+            CartaoCredito(
+                nome = nome,
+                bandeira = extrairStringJson(obj, "bandeira") ?: "Mastercard",
+                limite = extrairNumeroJson(obj, "limite") ?: 0.0,
+                faturaAtual = extrairNumeroJson(obj, "faturaAtual") ?: 0.0,
+                diaFechamento = (extrairNumeroJson(obj, "diaFechamento")?.toInt() ?: 1).coerceIn(1, 31),
+                diaVencimento = (extrairNumeroJson(obj, "diaVencimento")?.toInt() ?: 10).coerceIn(1, 31)
+            )
+        }
+
+        val objetivos = extrairObjetosArrayJson(json, "objetivos").mapNotNull { obj ->
+            val titulo = extrairStringJson(obj, "titulo") ?: return@mapNotNull null
+            Objetivo(
+                titulo = titulo,
+                valorAlvo = extrairNumeroJson(obj, "valorAlvo") ?: 0.0,
+                valorAtual = extrairNumeroJson(obj, "valorAtual") ?: 0.0,
+                prazo = extrairStringJson(obj, "prazo").orEmpty()
+            )
+        }
+
+        return BackupVintem(lancamentos, contas, cartoes, objetivos)
+    }
+
+    fun exportarBackupJson(
+        context: Context,
+        lancamentos: List<Lancamento>,
+        contas: List<ContaBancaria>,
+        cartoes: List<CartaoCredito>,
+        objetivos: List<Objetivo>
+    ): File {
+        val dir = File(context.filesDir, "relatorios").apply { mkdirs() }
+        val file = File(dir, "backup_vintem.json")
+        file.writeText(gerarBackupJson(lancamentos, contas, cartoes, objetivos), Charsets.UTF_8)
+        return file
+    }
+
+    private fun escaparJson(texto: String): String = texto
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "")
+
+    private fun desescaparJson(texto: String): String = texto
+        .replace("\\n", "\n")
+        .replace("\\\"", "\"")
+        .replace("\\\\", "\\")
+
+    private fun extrairObjetosArrayJson(json: String, chave: String): List<String> {
+        val inicioChave = json.indexOf("\"$chave\"")
+        if (inicioChave < 0) return emptyList()
+        val inicioColchete = json.indexOf('[', inicioChave)
+        if (inicioColchete < 0) return emptyList()
+
+        val objetos = mutableListOf<String>()
+        var i = inicioColchete + 1
+        var emString = false
+        var escapado = false
+        var profundidade = 0
+        var inicioObj = -1
+
+        while (i < json.length) {
+            val c = json[i]
+            if (escapado) {
+                escapado = false
+            } else if (c == '\\' && emString) {
+                escapado = true
+            } else if (c == '"') {
+                emString = !emString
+            } else if (!emString) {
+                when (c) {
+                    '{' -> {
+                        if (profundidade == 0) inicioObj = i
+                        profundidade++
+                    }
+                    '}' -> {
+                        profundidade--
+                        if (profundidade == 0 && inicioObj >= 0) {
+                            objetos.add(json.substring(inicioObj, i + 1))
+                            inicioObj = -1
+                        }
+                    }
+                    ']' -> if (profundidade == 0) break
+                }
+            }
+            i++
+        }
+        return objetos
+    }
+
+    private fun extrairStringJson(obj: String, chave: String): String? {
+        val regex = Regex(""""$chave"\s*:\s*"((?:\\.|[^"\\])*)"""")
+        return regex.find(obj)?.groupValues?.get(1)?.let(::desescaparJson)
+    }
+
+    private fun extrairNumeroJson(obj: String, chave: String): Double? {
+        val regex = Regex(""""$chave"\s*:\s*(-?\d+(?:\.\d+)?)""")
+        return regex.find(obj)?.groupValues?.get(1)?.toDoubleOrNull()
+    }
+
+    private fun extrairBooleanJson(obj: String, chave: String): Boolean? {
+        val regex = Regex(""""$chave"\s*:\s*(true|false)""")
+        return regex.find(obj)?.groupValues?.get(1)?.toBooleanStrictOrNull()
     }
 
     /**

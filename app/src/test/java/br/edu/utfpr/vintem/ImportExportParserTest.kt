@@ -139,4 +139,69 @@ class ImportExportParserTest {
         assertEquals("Receita", cartaoItens[1].tipo)
         assertEquals(50.00, cartaoItens[1].valor, 0.001)
     }
+
+    @Test
+    fun antiDuplicidade_identificaItensJaExistentes() {
+        val existentes = listOf(
+            Lancamento(id = 1, valor = 380.00, descricao = "Resgate RDB", data = "01/12/2026", tipo = "Receita", categoria = "Investimentos")
+        )
+        val novos = listOf(
+            Lancamento(valor = 380.00, descricao = "resgate rdb", data = "01/12/2026", tipo = "Receita", categoria = "Investimentos"),
+            Lancamento(valor = 50.00, descricao = "Padaria", data = "02/12/2026", tipo = "Despesa", categoria = "Alimentação")
+        )
+        val duplicados = ImportExportManager.encontrarIndicesDuplicados(novos, existentes)
+        assertEquals(setOf(0), duplicados)
+    }
+
+    @Test
+    fun backupERestauracaoJson_preservaTodasAsEntidades() {
+        val lancamentos = listOf(
+            Lancamento(valor = 120.50, descricao = "Mercado \"Bom\"", data = "05/12/2026", tipo = "Despesa", categoria = "Alimentação", pago = true, tags = "Fixo,Casa")
+        )
+        val contas = listOf(
+            br.edu.utfpr.vintem.model.ContaBancaria(nome = "Nubank", instituicao = "Nu", saldoInicial = 500.0, tipo = "Conta Corrente", conectada = true)
+        )
+        val cartoes = listOf(
+            br.edu.utfpr.vintem.model.CartaoCredito(nome = "Roxinho", bandeira = "Mastercard", limite = 3000.0, faturaAtual = 450.0, diaFechamento = 25, diaVencimento = 5)
+        )
+        val objetivos = listOf(
+            br.edu.utfpr.vintem.model.Objetivo(titulo = "Reserva", valorAlvo = 10000.0, valorAtual = 2500.0, prazo = "12/2027")
+        )
+
+        val json = ImportExportManager.gerarBackupJson(lancamentos, contas, cartoes, objetivos)
+        val restaurado = ImportExportManager.parsearBackupJson(json)
+
+        assertNotNull(restaurado)
+        assertEquals(1, restaurado!!.lancamentos.size)
+        assertEquals("Mercado \"Bom\"", restaurado.lancamentos[0].descricao)
+        assertEquals("Fixo,Casa", restaurado.lancamentos[0].tags)
+        assertEquals(1, restaurado.contas.size)
+        assertEquals("Nubank", restaurado.contas[0].nome)
+        assertEquals(1, restaurado.cartoes.size)
+        assertEquals(3000.0, restaurado.cartoes[0].limite, 0.001)
+        assertEquals(1, restaurado.objetivos.size)
+        assertEquals("Reserva", restaurado.objetivos[0].titulo)
+    }
+
+    @Test
+    fun gerarParcelas_divideValorComCentavosEAvancaMeses() {
+        val base = Lancamento(
+            valor = 100.00,
+            descricao = "Notebook",
+            data = "31/01/2026",
+            tipo = "Despesa",
+            categoria = "Outros",
+            pago = true
+        )
+        val parcelas = br.edu.utfpr.vintem.util.FormatadorFinanceiro.gerarParcelas(base, 3)
+        assertEquals(3, parcelas.size)
+        assertEquals("31/01/2026", parcelas[0].data)
+        assertEquals("28/02/2026", parcelas[1].data)
+        assertEquals("31/03/2026", parcelas[2].data)
+        assertTrue(parcelas[0].pago)
+        assertFalse(parcelas[1].pago)
+        assertFalse(parcelas[2].pago)
+        assertEquals(100.00, parcelas.sumOf { it.valor }, 0.001)
+        assertEquals("Notebook (1/3)", parcelas[0].descricao)
+    }
 }

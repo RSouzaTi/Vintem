@@ -42,6 +42,7 @@ fun PrincipalScreen(
     objetivos: List<Objetivo>,
     configCards: ConfigCardsInicio = ConfigCardsInicio(),
     modoViagem: ModoViagemConfig = ModoViagemConfig(),
+    orcamentos: Map<String, Double> = emptyMap(),
     ocultarValores: Boolean = false,
     onToggleVisibilidade: () -> Unit = {},
     onMarcarPago: (Lancamento) -> Unit,
@@ -84,6 +85,15 @@ fun PrincipalScreen(
             .sortedByDescending { it.value }
     }
 
+    val alertasOrcamento = remember(orcamentos, despesasPorCategoria) {
+        val gastosMap = despesasPorCategoria.associate { it.key to it.value }
+        orcamentos.entries.mapNotNull { (cat, limite) ->
+            val gasto = gastosMap[cat] ?: 0.0
+            val pct = if (limite > 0) (gasto / limite * 100.0).roundToInt() else 0
+            if (pct >= 80) Triple(cat, gasto, limite) else null
+        }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
@@ -119,6 +129,49 @@ fun PrincipalScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (alertasOrcamento.isNotEmpty()) {
+            item(key = "alerta_orcamento") {
+                val (cat, gasto, limite) = alertasOrcamento.first()
+                val excedido = gasto >= limite
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (excedido) DespesaRed.copy(alpha = 0.14f) else AmberWarning.copy(alpha = 0.16f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = if (excedido) DespesaRed else AmberWarning
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (excedido) "Orçamento de $cat excedido!" else "Atenção ao orçamento de $cat",
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (excedido) DespesaRed else AmberWarning
+                            )
+                            Text(
+                                text = "${formatarOcultavel(gasto, ocultarValores)} de ${formatarOcultavel(limite, ocultarValores)}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        TextButton(onClick = onAbrirPlanejamento) {
+                            Text("Ver")
                         }
                     }
                 }
