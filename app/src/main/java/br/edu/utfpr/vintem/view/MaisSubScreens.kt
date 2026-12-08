@@ -845,9 +845,9 @@ fun ImportarDadosSubScreen(
 
         ImportOptionCard(
             titulo = "Importar CSV",
-            subtitulo = "Planilhas delimitadas por ponto e vírgula ou vírgula (.csv)",
+            subtitulo = "Extratos do Nubank (Conta/Cartão), bancos e planilhas (.csv)",
             icon = Icons.Default.Description,
-            onClick = { csvLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) }
+            onClick = { csvLauncher.launch(arrayOf("*/*")) }
         )
 
         ImportOptionCard(

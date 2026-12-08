@@ -124,8 +124,12 @@ object ImportExportManager {
     }
 
     /**
-     * Faz parsing de CSV separado por ';' ou ','.
-     * Colunas aceitas: Data;Descrição;Categoria;Tipo;Status;Valor  OU  Data;Descrição;Valor
+     * Faz parsing inteligente de CSV separado por ';', ',' ou tabulação.
+     * Detecta automaticamente a ordem das colunas pelo cabeçalho, suportando:
+     * - Nubank Conta: Data,Valor,Identificador,Descrição
+     * - Nubank Cartão: date,title,amount
+     * - Vintém: Data;Descrição;Categoria;Tipo;Status;Valor
+     * - Outros bancos brasileiros (Inter, Itaú, BB, etc.) com ou sem cabeçalho.
      */
     fun parsearCsv(conteudo: String): List<Lancamento> {
         val linhas = conteudo.removePrefix("\uFEFF")
@@ -135,34 +139,92 @@ object ImportExportManager {
 
         if (linhas.isEmpty()) return emptyList()
 
-        val separador = if (linhas.first().count { it == ';' } >= linhas.first().count { it == ',' }) ';' else ','
+        val primeiraLinha = linhas.first()
+        val separador = detectarSeparadorCsv(primeiraLinha)
+        val primeiraCols = dividirLinhaCsv(primeiraLinha, separador)
+        val primeiraColsNorm = primeiraCols.map { normalizarCabecalho(it) }
+
+        val temCabecalho = primeiraColsNorm.any { col ->
+            col in setOf(
+                "data", "date", "dt", "data lancamento", "data transacao",
+                "valor", "amount", "value", "valor (r$)", "quantia",
+                "descricao", "title", "titulo", "historico", "estabelecimento", "memo"
+            )
+        }
+
+        var idxData = -1
+        var idxValor = -1
+        var idxDescricao = -1
+        var idxCategoria = -1
+        var idxTipo = -1
+        var idxStatus = -1
+        var isNubankCartao = false
+
+        if (temCabecalho) {
+            idxData = primeiraColsNorm.indexOfFirst { it == "data" || it == "date" || it.startsWith("data ") || it == "dt" }
+            idxValor = primeiraColsNorm.indexOfFirst { it == "valor" || it == "amount" || it == "value" || it.startsWith("valor") || it == "quantia" }
+            idxDescricao = primeiraColsNorm.indexOfFirst {
+                it == "descricao" || it == "title" || it == "titulo" ||
+                    it == "historico" || it == "estabelecimento" || it == "memo" || it == "lancamento"
+            }
+            idxCategoria = primeiraColsNorm.indexOfFirst { it == "categoria" || it == "category" }
+            idxTipo = primeiraColsNorm.indexOfFirst { it == "tipo" || it == "type" }
+            idxStatus = primeiraColsNorm.indexOfFirst { it == "status" || it == "situacao" }
+            isNubankCartao = primeiraColsNorm.contains("date") &&
+                primeiraColsNorm.contains("title") &&
+                primeiraColsNorm.contains("amount")
+        }
+
+        val linhasDados = if (temCabecalho) linhas.drop(1) else linhas
         val resultado = mutableListOf<Lancamento>()
 
-        linhas.forEachIndexed { idx, linha ->
-            val cols = linha.split(separador).map { it.trim().trim('"') }
-            if (idx == 0 && cols.any { it.equals("descricao", true) || it.equals("descrição", true) || it.equals("valor", true) }) {
-                return@forEachIndexed
+        linhasDados.forEach { linha ->
+            val cols = dividirLinhaCsv(linha, separador)
+            if (cols.size < 2) return@forEach
+
+            // Data
+            val dataBruta = if (idxData in cols.indices) {
+                cols[idxData]
+            } else {
+                cols.firstOrNull { normalizarDataFlexivel(it) != null }.orEmpty()
             }
-            if (cols.size < 3) return@forEachIndexed
+            val data = normalizarDataFlexivel(dataBruta) ?: FormatadorFinanceiro.dataHojeFormatada()
 
-            val data = cols[0].takeIf { FormatadorFinanceiro.parseData(it) != null }
-                ?: FormatadorFinanceiro.dataHojeFormatada()
-            val descricao = cols[1].ifEmpty { "Importado CSV" }
+            // Valor
+            val valorRaw = if (idxValor in cols.indices) {
+                cols[idxValor]
+            } else {
+                cols.lastOrNull { parseValorFlexivelComSinal(it) != null } ?: return@forEach
+            }
+            val valorSigned = parseValorFlexivelComSinal(valorRaw) ?: return@forEach
+            if (valorSigned == 0.0) return@forEach
 
-            val valorRaw = cols.last()
-            val valorSigned = parseValorFlexivelComSinal(valorRaw) ?: return@forEachIndexed
-            if (valorSigned == 0.0) return@forEachIndexed
+            // Descrição
+            val descricaoBruta = if (idxDescricao in cols.indices) {
+                cols[idxDescricao]
+            } else {
+                cols.filterIndexed { i, v ->
+                    i != idxData && i != idxValor && normalizarDataFlexivel(v) == null && parseValorFlexivelComSinal(v) == null
+                }.maxByOrNull { it.length }.orEmpty()
+            }
+            val descricao = descricaoBruta.trim().ifEmpty { "Importado CSV" }
 
-            val categoria = if (cols.size >= 4 && cols[2].isNotBlank()) cols[2] else "Outros"
-            val tipoCol = if (cols.size >= 5) cols[3] else ""
+            // Tipo (Receita vs Despesa)
+            val tipoCol = if (idxTipo in cols.indices) cols[idxTipo].trim() else ""
             val tipo = when {
-                tipoCol.equals("Receita", true) -> "Receita"
-                tipoCol.equals("Despesa", true) -> "Despesa"
-                valorSigned > 0 && cols.size == 3 -> "Receita"
-                valorSigned < 0 -> "Despesa"
+                tipoCol.equals("Receita", true) || tipoCol.equals("Crédito", true) || tipoCol.equals("Credito", true) -> "Receita"
+                tipoCol.equals("Despesa", true) || tipoCol.equals("Débito", true) || tipoCol.equals("Debito", true) -> "Despesa"
+                isNubankCartao -> if (valorSigned >= 0) "Despesa" else "Receita"
+                valorSigned > 0 -> "Receita"
                 else -> "Despesa"
             }
-            val statusCol = if (cols.size >= 6) cols[4] else "Pago"
+
+            // Categoria
+            val catCol = if (idxCategoria in cols.indices) cols[idxCategoria].trim() else ""
+            val categoria = if (catCol.isNotBlank()) catCol else inferirCategoria(descricao, tipo)
+
+            // Status
+            val statusCol = if (idxStatus in cols.indices) cols[idxStatus].trim() else "Pago"
             val pago = !statusCol.equals("Pendente", true)
 
             resultado.add(
@@ -177,6 +239,90 @@ object ImportExportManager {
             )
         }
         return resultado
+    }
+
+    private fun detectarSeparadorCsv(linha: String): Char {
+        val pontoVirgula = linha.count { it == ';' }
+        val virgula = linha.count { it == ',' }
+        val tab = linha.count { it == '\t' }
+        return when {
+            tab > pontoVirgula && tab > virgula -> '\t'
+            pontoVirgula >= virgula && pontoVirgula > 0 -> ';'
+            else -> ','
+        }
+    }
+
+    private fun dividirLinhaCsv(linha: String, separador: Char): List<String> {
+        val resultado = mutableListOf<String>()
+        val atual = StringBuilder()
+        var entreAspas = false
+        var i = 0
+        while (i < linha.length) {
+            val c = linha[i]
+            when {
+                c == '"' -> {
+                    if (entreAspas && i + 1 < linha.length && linha[i + 1] == '"') {
+                        atual.append('"')
+                        i++
+                    } else {
+                        entreAspas = !entreAspas
+                    }
+                }
+                c == separador && !entreAspas -> {
+                    resultado.add(atual.toString().trim())
+                    atual.clear()
+                }
+                else -> atual.append(c)
+            }
+            i++
+        }
+        resultado.add(atual.toString().trim())
+        return resultado
+    }
+
+    private fun normalizarCabecalho(texto: String): String {
+        val lower = texto.trim().lowercase(Locale.ROOT)
+        return lower
+            .replace("á", "a").replace("à", "a").replace("â", "a").replace("ã", "a")
+            .replace("é", "e").replace("ê", "e")
+            .replace("í", "i")
+            .replace("ó", "o").replace("ô", "o").replace("õ", "o")
+            .replace("ú", "u")
+            .replace("ç", "c")
+    }
+
+    private fun normalizarDataFlexivel(texto: String): String? {
+        val limpo = texto.trim()
+        if (FormatadorFinanceiro.parseData(limpo) != null) return limpo
+        // Suporte a ISO yyyy-MM-dd (ex: 2026-12-01 usado no CSV de cartão do Nubank)
+        val isoMatch = Regex("""^(\d{4})-(\d{2})-(\d{2})""").find(limpo)
+        if (isoMatch != null) {
+            val ano = isoMatch.groupValues[1].toIntOrNull() ?: return null
+            val mes = isoMatch.groupValues[2].toIntOrNull() ?: return null
+            val dia = isoMatch.groupValues[3].toIntOrNull() ?: return null
+            if (dia in 1..31 && mes in 1..12) {
+                return FormatadorFinanceiro.formatarData(dia, mes, ano)
+            }
+        }
+        return null
+    }
+
+    private fun inferirCategoria(descricao: String, tipo: String): String {
+        val lower = normalizarCabecalho(descricao)
+        return when {
+            lower.contains("rdb") || lower.contains("cdb") || lower.contains("invest") || lower.contains("tesouro") -> "Investimentos"
+            tipo == "Receita" && (lower.contains("salario") || lower.contains("pagamento folha")) -> "Salário"
+            tipo == "Receita" -> "Outros"
+            lower.contains("ifood") || lower.contains("mercado") || lower.contains("padaria") ||
+                lower.contains("restaurante") || lower.contains("lanchonete") -> "Alimentação"
+            lower.contains("uber") || lower.contains("99") || lower.contains("posto") ||
+                lower.contains("combustivel") -> "Transporte"
+            lower.contains("farmacia") || lower.contains("drogaria") || lower.contains("clinica") -> "Saúde"
+            lower.contains("aluguel") || lower.contains("energia") || lower.contains("agua") ||
+                lower.contains("condominio") -> "Moradia"
+            lower.contains("netflix") || lower.contains("spotify") || lower.contains("amazon prime") -> "Assinaturas"
+            else -> "Outros"
+        }
     }
 
     /**
