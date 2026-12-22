@@ -78,7 +78,7 @@ fun NovoLancamentoDialog(
     val categoriasDisponiveis = remember(tipo, categoriasPersonalizadas, lancamentoInicial) {
         val extras = categoriasPersonalizadas.filter { it.tipo == tipo }.map { it.nome }
         val inicial = listOfNotNull(lancamentoInicial?.categoria?.takeIf { it.isNotBlank() })
-        (FormatadorFinanceiro.categoriasParaTipo(tipo) + extras + inicial).distinct()
+        (FormatadorFinanceiro.categoriasParaTipo(tipo) + extras + listOf("Transferência") + inicial).distinct()
     }
 
     LaunchedEffect(tipo, categoriasDisponiveis) {
@@ -208,6 +208,14 @@ fun NovoLancamentoDialog(
                             label = { Text(cat, style = MaterialTheme.typography.labelMedium) }
                         )
                     }
+                }
+
+                if (categoria == "Transferência") {
+                    Text(
+                        text = "Transferências não entram no cálculo de receitas/despesas do mês.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 if (!modoCartao && contas.isNotEmpty()) {

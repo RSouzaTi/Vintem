@@ -72,7 +72,7 @@ fun CadastroLancamentoScreen(
 
     val categoriasDisponiveis = remember(tipo, categoriasPersonalizadas) {
         val extras = categoriasPersonalizadas.filter { it.tipo == tipo }.map { it.nome }
-        (FormatadorFinanceiro.categoriasParaTipo(tipo) + extras).distinct()
+        (FormatadorFinanceiro.categoriasParaTipo(tipo) + extras + listOf("Transferência")).distinct()
     }
 
     LaunchedEffect(tipo, categoriasDisponiveis) {
