@@ -20,6 +20,8 @@ import br.edu.utfpr.vintem.util.ImportExportManager
 import br.edu.utfpr.vintem.util.LembreteDiarioConfig
 import br.edu.utfpr.vintem.util.LembreteScheduler
 import br.edu.utfpr.vintem.util.ModoViagemConfig
+import br.edu.utfpr.vintem.util.SugestaoCorrecaoLancamento
+import br.edu.utfpr.vintem.util.TipoCorrecaoLancamento
 import br.edu.utfpr.vintem.util.VintemPreferences
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -189,6 +191,43 @@ class LancamentoViewModel(application: Application) : AndroidViewModel(applicati
 
     fun deletar(lancamento: Lancamento) = viewModelScope.launch {
         repository.deletar(lancamento)
+    }
+
+    fun deletarEmLote(lancamentos: List<Lancamento>, onConcluido: ((Int) -> Unit)? = null) = viewModelScope.launch {
+        val ids = lancamentos.map { it.id }.distinct()
+        if (ids.isEmpty()) return@launch
+        withContext(NonCancellable) {
+            repository.deletarPorIds(ids)
+        }
+        onConcluido?.invoke(ids.size)
+    }
+
+    fun aplicarCorrecoesEmLote(
+        sugestoes: List<SugestaoCorrecaoLancamento>,
+        onConcluido: ((Int) -> Unit)? = null
+    ) = viewModelScope.launch {
+        if (sugestoes.isEmpty()) return@launch
+        withContext(NonCancellable) {
+            val idsExcluir = sugestoes
+                .filter { it.acao == TipoCorrecaoLancamento.EXCLUIR }
+                .map { it.lancamento.id }
+                .distinct()
+            if (idsExcluir.isNotEmpty()) {
+                repository.deletarPorIds(idsExcluir)
+            }
+            sugestoes.forEach { sugestao ->
+                when (sugestao.acao) {
+                    TipoCorrecaoLancamento.EXCLUIR -> Unit
+                    TipoCorrecaoLancamento.CORRIGIR_PARA_RECEITA -> {
+                        repository.atualizar(sugestao.lancamento.copy(tipo = "Receita"))
+                    }
+                    TipoCorrecaoLancamento.MARCAR_COMO_TRANSFERENCIA -> {
+                        repository.atualizar(sugestao.lancamento.copy(categoria = "Transferência"))
+                    }
+                }
+            }
+        }
+        onConcluido?.invoke(sugestoes.size)
     }
 
     fun insertConta(conta: ContaBancaria) = viewModelScope.launch {

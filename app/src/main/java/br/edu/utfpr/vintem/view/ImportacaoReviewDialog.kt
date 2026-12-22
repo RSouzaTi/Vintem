@@ -57,6 +57,14 @@ fun RevisaoImportacaoDialog(
     var contaVinculadaId by remember { mutableStateOf<Int?>(null) }
 
     val totalSelecionados = selecionados.count { it }
+    val itensSelecionados = itensEditaveis.filterIndexed { idx, _ -> selecionados.getOrElse(idx) { false } }
+    val totalReceitasSelecionadas = itensSelecionados
+        .filter { it.tipo == "Receita" && it.pago && it.categoria != "Transferência" }
+        .sumOf { it.valor }
+    val totalDespesasSelecionadas = itensSelecionados
+        .filter { it.tipo == "Despesa" && it.pago && it.categoria != "Transferência" }
+        .sumOf { it.valor }
+    val qtdTransferenciasSelecionadas = itensSelecionados.count { it.categoria == "Transferência" }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -110,6 +118,44 @@ fun RevisaoImportacaoDialog(
                             color = AmberWarning,
                             modifier = Modifier.padding(10.dp)
                         )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                if (totalSelecionados > 0) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Receitas: +${FormatadorFinanceiro.formatarMoeda(totalReceitasSelecionadas)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ReceitaGreen
+                                )
+                                Text(
+                                    text = "Despesas: -${FormatadorFinanceiro.formatarMoeda(totalDespesasSelecionadas)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = DespesaRed
+                                )
+                            }
+                            if (qtdTransferenciasSelecionadas > 0) {
+                                Text(
+                                    text = "$qtdTransferenciasSelecionadas movimentação(ões) interna(s) como Transferência (não alteram o saldo do mês).",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
@@ -216,12 +262,22 @@ fun RevisaoImportacaoDialog(
                                         }
                                     }
                                     Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "${if (isReceita) "+" else "-"} ${FormatadorFinanceiro.formatarMoeda(item.valor)}",
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isReceita) ReceitaGreen else DespesaRed,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = (if (isReceita) ReceitaGreen else DespesaRed).copy(alpha = 0.12f),
+                                        modifier = Modifier.clickable {
+                                            val novoTipo = if (isReceita) "Despesa" else "Receita"
+                                            itensEditaveis[index] = item.copy(tipo = novoTipo)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "${if (isReceita) "+" else "-"} ${FormatadorFinanceiro.formatarMoeda(item.valor)}",
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isReceita) ReceitaGreen else DespesaRed,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
 
                                 // Seletor de categoria do item

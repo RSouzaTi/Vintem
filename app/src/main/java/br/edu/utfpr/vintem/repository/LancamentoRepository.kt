@@ -32,6 +32,8 @@ class LancamentoRepository(
 
     suspend fun deletar(lancamento: Lancamento) = lancamentoDao.deletar(lancamento)
 
+    suspend fun deletarPorIds(ids: List<Int>) = lancamentoDao.deletarPorIds(ids)
+
     suspend fun insertConta(conta: ContaBancaria) = contaBancariaDao.insert(conta)
 
     suspend fun atualizarConta(conta: ContaBancaria) = contaBancariaDao.atualizar(conta)

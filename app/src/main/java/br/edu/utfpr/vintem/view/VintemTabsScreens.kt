@@ -31,8 +31,14 @@ import br.edu.utfpr.vintem.ui.theme.AmberWarning
 import br.edu.utfpr.vintem.ui.theme.DespesaRed
 import br.edu.utfpr.vintem.ui.theme.ReceitaGreen
 import br.edu.utfpr.vintem.ui.theme.VerdeEnseada
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import br.edu.utfpr.vintem.util.FormatadorFinanceiro
+import br.edu.utfpr.vintem.util.ImportExportManager
 import br.edu.utfpr.vintem.util.MesAno
+import br.edu.utfpr.vintem.util.SugestaoCorrecaoLancamento
+import br.edu.utfpr.vintem.util.TipoCorrecaoLancamento
 import kotlin.math.roundToInt
 
 enum class FiltroTransacao(val label: String) {
@@ -55,12 +61,22 @@ fun TransacoesScreen(
     onAlternarPago: (Lancamento) -> Unit,
     onEditar: (Lancamento) -> Unit,
     onDeletar: (Lancamento) -> Unit,
+    onDeletarEmLote: (List<Lancamento>) -> Unit = {},
+    onAplicarCorrecoes: (List<SugestaoCorrecaoLancamento>) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var busca by remember { mutableStateOf("") }
     var filtrarPorMes by remember { mutableStateOf(true) }
     var tagFiltro by remember { mutableStateOf<String?>(null) }
     var lancamentoParaExcluir by remember { mutableStateOf<Lancamento?>(null) }
+    var modoSelecao by remember { mutableStateOf(false) }
+    var idsSelecionados by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var confirmarExclusaoLote by remember { mutableStateOf(false) }
+    var mostrarDialogCorrecoes by remember { mutableStateOf(false) }
+
+    val sugestoesCorrecao = remember(lancamentos) {
+        ImportExportManager.analisarLancamentosParaCorrecao(lancamentos)
+    }
 
     val listaFiltrada = remember(lancamentos, mesSelecionado, filtrarPorMes, filtroAtual, busca, tagFiltro) {
         lancamentos.filter { item ->
@@ -89,39 +105,151 @@ fun TransacoesScreen(
     ) {
         Spacer(Modifier.height(8.dp))
 
-        // Seletor de mês + opção "Todos"
+        // Seletor de mês (linha própria) + ações rápidas abaixo (sem quebrar texto em telas menores)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.Center
         ) {
             if (filtrarPorMes) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onMesAnterior, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.ChevronLeft, contentDescription = "Mês anterior")
-                    }
-                    Text(
-                        text = mesSelecionado.tituloCompleto(),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = onProximoMes, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.ChevronRight, contentDescription = "Próximo mês")
-                    }
+                IconButton(onClick = onMesAnterior, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Mês anterior")
+                }
+                Text(
+                    text = mesSelecionado.tituloCompleto(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                IconButton(onClick = onProximoMes, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Próximo mês")
                 }
             } else {
                 Text(
                     text = "Todos os meses",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(vertical = 6.dp)
                 )
             }
+        }
 
+        Spacer(Modifier.height(4.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             FilterChip(
                 selected = !filtrarPorMes,
                 onClick = { filtrarPorMes = !filtrarPorMes },
-                label = { Text(if (filtrarPorMes) "Ver todos" else "Por mês") }
+                label = { Text(if (filtrarPorMes) "Ver todos" else "Por mês", maxLines = 1, softWrap = false) }
             )
+            FilterChip(
+                selected = modoSelecao,
+                onClick = {
+                    modoSelecao = !modoSelecao
+                    if (!modoSelecao) idsSelecionados = emptySet()
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (modoSelecao) Icons.Default.Close else Icons.Default.Checklist,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(if (modoSelecao) "Cancelar" else "Selecionar", maxLines = 1, softWrap = false) }
+            )
+        }
+
+        if (modoSelecao) {
+            Spacer(Modifier.height(8.dp))
+            val selecionadosNaLista = listaFiltrada.filter { it.id in idsSelecionados }
+            val todosSelecionados = listaFiltrada.isNotEmpty() && selecionadosNaLista.size == listaFiltrada.size
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${idsSelecionados.size} selecionado(s)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = {
+                                idsSelecionados = if (todosSelecionados) {
+                                    emptySet()
+                                } else {
+                                    listaFiltrada.map { it.id }.toSet()
+                                }
+                            }
+                        ) {
+                            Text(if (todosSelecionados) "Desmarcar" else "Todos")
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Button(
+                            enabled = idsSelecionados.isNotEmpty(),
+                            onClick = { confirmarExclusaoLote = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = DespesaRed),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Excluir (${idsSelecionados.size})")
+                        }
+                    }
+                }
+            }
+        } else if (sugestoesCorrecao.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = AmberWarning.copy(alpha = 0.14f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoFixHigh,
+                        contentDescription = null,
+                        tint = AmberWarning,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${sugestoesCorrecao.size} item(ns) com erro de importação",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Boletos não pagos, recusadas, duplicatas ou RDB.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    TextButton(onClick = { mostrarDialogCorrecoes = true }) {
+                        Text("Corrigir", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -205,8 +333,18 @@ fun TransacoesScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(items = listaFiltrada, key = { it.id }) { lancamento ->
+                    val selecionado = lancamento.id in idsSelecionados
                     LancamentoRowCard(
                         lancamento = lancamento,
+                        modoSelecao = modoSelecao,
+                        selecionado = selecionado,
+                        onToggleSelecao = {
+                            idsSelecionados = if (selecionado) {
+                                idsSelecionados - lancamento.id
+                            } else {
+                                idsSelecionados + lancamento.id
+                            }
+                        },
                         onAlternarPago = { onAlternarPago(lancamento) },
                         onEditar = { onEditar(lancamento) },
                         onPedirExclusao = { lancamentoParaExcluir = lancamento }
@@ -239,11 +377,214 @@ fun TransacoesScreen(
             }
         )
     }
+
+    if (confirmarExclusaoLote && idsSelecionados.isNotEmpty()) {
+        val itensParaExcluir = lancamentos.filter { it.id in idsSelecionados }
+        AlertDialog(
+            onDismissRequest = { confirmarExclusaoLote = false },
+            title = { Text("Excluir ${itensParaExcluir.size} lançamento(s)?") },
+            text = { Text("Esta ação removerá os ${itensParaExcluir.size} lançamentos selecionados do seu histórico.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeletarEmLote(itensParaExcluir)
+                        idsSelecionados = emptySet()
+                        modoSelecao = false
+                        confirmarExclusaoLote = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DespesaRed)
+                ) {
+                    Text("Excluir todos")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmarExclusaoLote = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (mostrarDialogCorrecoes && sugestoesCorrecao.isNotEmpty()) {
+        CorrigirLancamentosDialog(
+            sugestoes = sugestoesCorrecao,
+            onDismiss = { mostrarDialogCorrecoes = false },
+            onAplicar = { escolhidas ->
+                onAplicarCorrecoes(escolhidas)
+                mostrarDialogCorrecoes = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun CorrigirLancamentosDialog(
+    sugestoes: List<SugestaoCorrecaoLancamento>,
+    onDismiss: () -> Unit,
+    onAplicar: (List<SugestaoCorrecaoLancamento>) -> Unit
+) {
+    val marcados = remember(sugestoes) {
+        mutableStateListOf<Boolean>().apply {
+            repeat(sugestoes.size) { add(true) }
+        }
+    }
+    val totalMarcados = marcados.count { it }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.84f),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Corrigir Lançamentos",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "$totalMarcados de ${sugestoes.size} correção(ões) marcada(s)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Fechar")
+                    }
+                }
+
+                HorizontalDivider()
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(sugestoes) { index, sugestao ->
+                        val marcado = marcados.getOrElse(index) { false }
+                        val (badgeTexto, badgeCor) = when (sugestao.acao) {
+                            TipoCorrecaoLancamento.EXCLUIR -> "Excluir" to DespesaRed
+                            TipoCorrecaoLancamento.CORRIGIR_PARA_RECEITA -> "Mudar p/ Receita" to ReceitaGreen
+                            TipoCorrecaoLancamento.MARCAR_COMO_TRANSFERENCIA -> "Transferência" to MaterialTheme.colorScheme.primary
+                        }
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { marcados[index] = !marcado },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (marcado) {
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                }
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = marcado,
+                                    onCheckedChange = { marcados[index] = it }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = sugestao.lancamento.descricao,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${sugestao.lancamento.data} • ${FormatadorFinanceiro.formatarMoeda(sugestao.lancamento.valor)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = badgeCor.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                text = badgeTexto,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = badgeCor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = sugestao.motivo,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancelar")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        enabled = totalMarcados > 0,
+                        onClick = {
+                            val escolhidas = sugestoes.filterIndexed { idx, _ -> marcados.getOrElse(idx) { false } }
+                            onAplicar(escolhidas)
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Aplicar ($totalMarcados)")
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun LancamentoRowCard(
     lancamento: Lancamento,
+    modoSelecao: Boolean = false,
+    selecionado: Boolean = false,
+    onToggleSelecao: () -> Unit = {},
     onAlternarPago: () -> Unit,
     onEditar: () -> Unit,
     onPedirExclusao: () -> Unit
@@ -256,9 +597,15 @@ private fun LancamentoRowCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onEditar),
+            .clickable(onClick = if (modoSelecao) onToggleSelecao else onEditar),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(
+            containerColor = if (modoSelecao && selecionado) {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(
@@ -267,23 +614,30 @@ private fun LancamentoRowCard(
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (lancamento.pago) corValor.copy(alpha = 0.14f)
-                        else AmberWarning.copy(alpha = 0.18f)
-                    )
-                    .clickable(onClick = onAlternarPago),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (lancamento.pago) Icons.Default.Check else Icons.Default.Schedule,
-                    contentDescription = if (lancamento.pago) "Pago" else "Pendente",
-                    tint = if (lancamento.pago) corValor else AmberWarning,
-                    modifier = Modifier.size(20.dp)
+            if (modoSelecao) {
+                Checkbox(
+                    checked = selecionado,
+                    onCheckedChange = { onToggleSelecao() }
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (lancamento.pago) corValor.copy(alpha = 0.14f)
+                            else AmberWarning.copy(alpha = 0.18f)
+                        )
+                        .clickable(onClick = onAlternarPago),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (lancamento.pago) Icons.Default.Check else Icons.Default.Schedule,
+                        contentDescription = if (lancamento.pago) "Pago" else "Pendente",
+                        tint = if (lancamento.pago) corValor else AmberWarning,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
             Spacer(Modifier.width(12.dp))
@@ -295,13 +649,19 @@ private fun LancamentoRowCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    text = lancamento.categoria,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "${lancamento.categoria} • ${lancamento.data}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = lancamento.data,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
                     )
                     if (!lancamento.pago) {
                         Spacer(Modifier.width(6.dp))
@@ -396,6 +756,7 @@ fun PlanejamentoScreen(
         lancamentos
             .filter {
                 it.tipo == "Despesa" &&
+                    it.pago &&
                     it.categoria != "Transferência" &&
                     mesSelecionado.pertenceAoMes(it.data)
             }

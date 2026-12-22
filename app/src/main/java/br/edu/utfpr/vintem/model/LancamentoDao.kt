@@ -29,6 +29,9 @@ interface LancamentoDao {
     @Delete
     suspend fun deletar(lancamento: Lancamento)
 
+    @Query("DELETE FROM lancamentos WHERE id IN (:ids)")
+    suspend fun deletarPorIds(ids: List<Int>)
+
     @Query(
         """
         SELECT
@@ -36,7 +39,7 @@ interface LancamentoDao {
             SUM(CASE WHEN tipo = 'Receita' THEN valor ELSE 0 END) AS totalReceita,
             SUM(CASE WHEN tipo = 'Despesa' THEN valor ELSE 0 END) AS totalDespesa
         FROM lancamentos
-        WHERE length(data) = 10 AND categoria != 'Transferência'
+        WHERE length(data) = 10 AND pago = 1 AND categoria != 'Transferência'
         GROUP BY mesAno
         ORDER BY substr(mesAno, 4, 4) DESC, substr(mesAno, 1, 2) DESC
         """

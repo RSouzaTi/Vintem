@@ -51,7 +51,7 @@ fun GraficosSubScreen(
 ) {
     val despesasMes = remember(lancamentos, mesSelecionado) {
         lancamentos
-            .filter { it.tipo == "Despesa" && it.categoria != "Transferência" && mesSelecionado.pertenceAoMes(it.data) }
+            .filter { it.tipo == "Despesa" && it.pago && it.categoria != "Transferência" && mesSelecionado.pertenceAoMes(it.data) }
             .groupBy { it.categoria }
             .mapValues { (_, list) -> list.sumOf { it.valor } }
             .entries
@@ -272,9 +272,12 @@ fun MeuDesempenhoSubScreen(
     val doMes = remember(lancamentos, mesSelecionado) {
         lancamentos.filter { mesSelecionado.pertenceAoMes(it.data) && it.categoria != "Transferência" }
     }
-    val receitas = doMes.filter { it.tipo == "Receita" }.sumOf { it.valor }
-    val despesas = doMes.filter { it.tipo == "Despesa" }.sumOf { it.valor }
-    val despesasLista = doMes.filter { it.tipo == "Despesa" }
+    val doMesPagos = remember(doMes) {
+        doMes.filter { it.pago }
+    }
+    val receitas = doMesPagos.filter { it.tipo == "Receita" }.sumOf { it.valor }
+    val despesas = doMesPagos.filter { it.tipo == "Despesa" }.sumOf { it.valor }
+    val despesasLista = doMesPagos.filter { it.tipo == "Despesa" }
     val taxaPoupanca = if (receitas > 0) ((receitas - despesas) / receitas * 100.0).coerceIn(-100.0, 100.0) else 0.0
     val pagosEmDia = if (doMes.isNotEmpty()) (doMes.count { it.pago }.toDouble() / doMes.size * 100.0) else 100.0
     val ticketMedio = if (despesasLista.isNotEmpty()) despesas / despesasLista.size else 0.0

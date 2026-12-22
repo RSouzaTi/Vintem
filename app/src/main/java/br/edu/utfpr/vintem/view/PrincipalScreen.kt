@@ -78,7 +78,7 @@ fun PrincipalScreen(
 
     val despesasPorCategoria = remember(lancamentosDoMes) {
         lancamentosDoMes
-            .filter { it.tipo == "Despesa" && it.categoria != "Transferência" }
+            .filter { it.tipo == "Despesa" && it.pago && it.categoria != "Transferência" }
             .groupBy { it.categoria }
             .mapValues { (_, itens) -> itens.sumOf { it.valor } }
             .entries
@@ -380,10 +380,14 @@ private fun MiniCardResumoMes(
     iconTint: Color,
     modifier: Modifier = Modifier
 ) {
-    val tamanhoFonte = when {
-        valorTexto.length >= 14 -> 12.sp
-        valorTexto.length >= 11 -> 13.5.sp
-        else -> 15.sp
+    var tamanhoFonte by remember(valorTexto) {
+        mutableStateOf(
+            when {
+                valorTexto.length >= 14 -> 11.5.sp
+                valorTexto.length >= 11 -> 13.sp
+                else -> 14.5.sp
+            }
+        )
     }
 
     Surface(
@@ -394,7 +398,7 @@ private fun MiniCardResumoMes(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -416,7 +420,8 @@ private fun MiniCardResumoMes(
                     text = titulo,
                     color = Color.White.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -427,7 +432,12 @@ private fun MiniCardResumoMes(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if (result.hasVisualOverflow && tamanhoFonte.value > 9.5f) {
+                        tamanhoFonte = (tamanhoFonte.value - 0.75f).sp
+                    }
+                }
             )
         }
     }

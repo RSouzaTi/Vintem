@@ -24,6 +24,18 @@ data class BackupVintem(
     val objetivos: List<Objetivo>
 )
 
+enum class TipoCorrecaoLancamento {
+    EXCLUIR,
+    CORRIGIR_PARA_RECEITA,
+    MARCAR_COMO_TRANSFERENCIA
+}
+
+data class SugestaoCorrecaoLancamento(
+    val lancamento: Lancamento,
+    val acao: TipoCorrecaoLancamento,
+    val motivo: String
+)
+
 object ImportExportManager {
 
     // ========================
@@ -46,9 +58,15 @@ object ImportExportManager {
         if (valor <= 0.0) return null
 
         val lower = limpo.lowercase(Locale.ROOT)
-        val isReceita = listOf(
-            "recebeu", "recebido", "creditado", "crédito em conta",
-            "deposito", "depósito", "salário", "salario", "estorno", "pix recebido"
+        val isPagamentoFatura = listOf(
+            "pagamento da sua fatura", "pagamento de fatura", "fatura paga", "pagamento da fatura"
+        ).any { lower.contains(it) }
+        val isReceita = !isPagamentoFatura && listOf(
+            "recebeu", "recebido", "recebida",
+            "recebemos sua transferência", "recebemos sua transferencia", "recebemos um pix",
+            "transferência recebida", "transferencia recebida",
+            "creditado", "crédito em conta", "credito em conta",
+            "deposito", "depósito", "salário", "salario", "estorno", "reembolso", "pix recebido"
         ).any { lower.contains(it) }
 
         val dataRegex = Regex("""(\d{2}/\d{2}/\d{4})""")
@@ -315,33 +333,61 @@ object ImportExportManager {
         return null
     }
 
+    fun isMovimentacaoInterna(descricao: String): Boolean {
+        val lower = normalizarCabecalho(descricao)
+        return listOf(
+            "aplicacao rdb", "resgate rdb",
+            "aplicacao cdb", "resgate cdb",
+            "caixinha", "dinheiro guardado", "guardar dinheiro", "resgate dinheiro",
+            "valor adicionado na conta por cartao", "valor adicionado para pix no credito",
+            "transferencia entre contas", "mesma titularidade"
+        ).any { lower.contains(it) }
+    }
+
     fun inferirCategoria(descricao: String, tipo: String): String {
         val lower = normalizarCabecalho(descricao)
+        if (isMovimentacaoInterna(descricao)) return "Transferência"
+
+        val isCreditoOuFidc = lower.contains("direitos creditorios") ||
+            lower.contains("fidc") ||
+            lower.contains("jeitto") ||
+            lower.contains("facio")
+
         return when {
-            lower.contains("rdb") || lower.contains("cdb") || lower.contains("invest") ||
-                lower.contains("tesouro") || lower.contains("rendimento") -> "Investimentos"
+            !isCreditoOuFidc && (
+                lower.contains("tesouro") || lower.contains("rendimento") ||
+                    lower.contains("dividendo") || contemPalavra(lower, "lci") || contemPalavra(lower, "lca") ||
+                    lower.contains("nuinvest") || lower.contains("corretora")
+                ) -> "Investimentos"
             tipo == "Receita" && (lower.contains("salario") || lower.contains("pagamento folha") || lower.contains("proventos")) -> "Salário"
             tipo == "Receita" && (lower.contains("estorno") || lower.contains("reembolso")) -> "Reembolso"
             tipo == "Receita" -> "Outros"
             lower.contains("ifood") || lower.contains("mercado") || lower.contains("supermercado") ||
-                lower.contains("padaria") || lower.contains("restaurante") || lower.contains("lanchonete") ||
-                lower.contains("acougue") || lower.contains("hortifruti") || lower.contains("cafe") -> "Alimentação"
-            lower.contains("uber") || lower.contains("99") || lower.contains("posto") ||
-                lower.contains("combustivel") || lower.contains("estacionamento") || lower.contains("pedagio") -> "Transporte"
+                lower.contains("padaria") || lower.contains("panificadora") || lower.contains("restaurante") ||
+                lower.contains("lanchonete") || lower.contains("acougue") || lower.contains("hortifruti") ||
+                contemPalavra(lower, "cafe") -> "Alimentação"
+            lower.contains("uber") || contemPalavra(lower, "99") || lower.contains("99app") || lower.contains("99pop") ||
+                lower.contains("posto") || lower.contains("combustivel") ||
+                lower.contains("estacionamento") || lower.contains("pedagio") -> "Transporte"
             lower.contains("farmacia") || lower.contains("drogaria") || lower.contains("clinica") ||
                 lower.contains("hospital") || lower.contains("medico") || lower.contains("dentista") -> "Saúde"
-            lower.contains("aluguel") || lower.contains("energia") || lower.contains("luz") ||
-                lower.contains("agua") || lower.contains("condominio") || lower.contains("internet") ||
-                lower.contains("vivo") || lower.contains("claro") || lower.contains("tim") -> "Moradia"
+            lower.contains("aluguel") || lower.contains("energia") || contemPalavra(lower, "luz") ||
+                contemPalavra(lower, "agua") || lower.contains("condominio") || lower.contains("internet") ||
+                contemPalavra(lower, "vivo") || contemPalavra(lower, "claro") || contemPalavra(lower, "tim") -> "Moradia"
             lower.contains("faculdade") || lower.contains("escola") || lower.contains("curso") ||
-                lower.contains("livraria") || lower.contains("udemy") || lower.contains("alura") -> "Educação"
+                lower.contains("livraria") || lower.contains("udemy") || lower.contains("alura") ||
+                contemPalavra(lower, "utfpr") || contemPalavra(lower, "fies") || lower.contains("universidade") -> "Educação"
             lower.contains("netflix") || lower.contains("spotify") || lower.contains("amazon prime") ||
-                lower.contains("disney") || lower.contains("youtube") || lower.contains("icloud") -> "Assinaturas"
+                lower.contains("disney") || lower.contains("youtube") || lower.contains("icloud") ||
+                lower.contains("google one") || lower.contains("globoplay") || lower.contains("prime video") -> "Assinaturas"
             lower.contains("cinema") || lower.contains("ingresso") || lower.contains("steam") ||
-                lower.contains("bar ") || lower.contains("show") -> "Lazer"
+                contemPalavra(lower, "bar") || contemPalavra(lower, "show") -> "Lazer"
             else -> "Outros"
         }
     }
+
+    private fun contemPalavra(texto: String, palavra: String): Boolean =
+        Regex("""\b${Regex.escape(palavra)}\b""").containsMatchIn(texto)
 
     /**
      * Retorna os índices em [novos] que já possuem lançamento equivalente em [existentes]
@@ -366,6 +412,82 @@ object ImportExportManager {
         val centavos = (item.valor * 100.0).roundToLong()
         val descNorm = item.descricao.trim().lowercase(Locale.ROOT)
         return "${item.data.trim()}|${item.tipo}|$centavos|$descNorm"
+    }
+
+    /**
+     * Analisa lançamentos já salvos no banco e sugere exclusões ou correções para
+     * registros importados/capturados incorretamente (boletos DDA, compras recusadas,
+     * transferências recebidas com tipo invertido e movimentações internas).
+     */
+    fun analisarLancamentosParaCorrecao(lancamentos: List<Lancamento>): List<SugestaoCorrecaoLancamento> {
+        val sugestoes = mutableListOf<SugestaoCorrecaoLancamento>()
+        val assinaturasVistas = mutableSetOf<String>()
+
+        val termosBoletoDda = listOf(
+            "novo boleto", "boleto emitido", "boleto registrado",
+            "boleto disponivel", "boleto a vencer", "boleto vence"
+        )
+        val termosRecusada = listOf(
+            "transforme seus investimentos", "compra recusada", "compra negada",
+            "nao aprovada", "nao autorizada", "limite insuficiente",
+            "saldo insuficiente", "tentativa de compra"
+        )
+
+        lancamentos.forEach { item ->
+            val lower = normalizarCabecalho(item.descricao)
+            val sig = assinaturaLancamento(item)
+
+            when {
+                termosBoletoDda.any { lower.contains(it) } -> {
+                    sugestoes.add(
+                        SugestaoCorrecaoLancamento(
+                            lancamento = item,
+                            acao = TipoCorrecaoLancamento.EXCLUIR,
+                            motivo = "Aviso de novo boleto (não pago)"
+                        )
+                    )
+                }
+                termosRecusada.any { lower.contains(it) } -> {
+                    sugestoes.add(
+                        SugestaoCorrecaoLancamento(
+                            lancamento = item,
+                            acao = TipoCorrecaoLancamento.EXCLUIR,
+                            motivo = "Compra recusada / aviso do banco"
+                        )
+                    )
+                }
+                !assinaturasVistas.add(sig) -> {
+                    sugestoes.add(
+                        SugestaoCorrecaoLancamento(
+                            lancamento = item,
+                            acao = TipoCorrecaoLancamento.EXCLUIR,
+                            motivo = "Lançamento duplicado no mesmo dia"
+                        )
+                    )
+                }
+                item.tipo == "Despesa" &&
+                    (lower.contains("transferencia recebida") || lower.contains("pix recebido") || lower.contains("recebemos sua transf")) &&
+                    !lower.contains("pagamento da sua fatura") -> {
+                    sugestoes.add(
+                        SugestaoCorrecaoLancamento(
+                            lancamento = item,
+                            acao = TipoCorrecaoLancamento.CORRIGIR_PARA_RECEITA,
+                            motivo = "Transferência recebida salva como despesa"
+                        )
+                    )
+                }
+                item.categoria != "Transferência" && isMovimentacaoInterna(item.descricao) -> {
+                    sugestoes.add(
+                        SugestaoCorrecaoLancamento(
+                            lancamento = item,
+                            acao = TipoCorrecaoLancamento.MARCAR_COMO_TRANSFERENCIA,
+                            motivo = "Movimentação interna (não deve alterar o saldo)"
+                        )
+                    )
+                }
+            }
+        }
+        return sugestoes
     }
 
     // ========================
@@ -730,8 +852,9 @@ object ImportExportManager {
             strokeWidth = 1f
         }
 
-        val totalReceitas = lancamentos.filter { it.tipo == "Receita" }.sumOf { it.valor }
-        val totalDespesas = lancamentos.filter { it.tipo == "Despesa" }.sumOf { it.valor }
+        val lancamentosEfetivados = lancamentos.filter { it.pago && it.categoria != "Transferência" }
+        val totalReceitas = lancamentosEfetivados.filter { it.tipo == "Receita" }.sumOf { it.valor }
+        val totalDespesas = lancamentosEfetivados.filter { it.tipo == "Despesa" }.sumOf { it.valor }
         val saldo = totalReceitas - totalDespesas
 
         var y = 48f

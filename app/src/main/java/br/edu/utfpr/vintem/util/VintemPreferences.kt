@@ -157,18 +157,35 @@ class VintemPreferences(context: Context) {
         prefs.edit().putString("notif_ultima_captura", resumo).apply()
     }
 
-    fun isDuplicadaRecente(assinatura: String, janelaMs: Long = 60_000L): Boolean {
-        val ultimaAssinatura = prefs.getString("notif_last_sig", null)
-        val ultimoTempo = prefs.getLong("notif_last_ts", 0L)
+    fun isDuplicadaRecente(assinatura: String, janelaMs: Long = 300_000L): Boolean {
         val agora = System.currentTimeMillis()
-        if (ultimaAssinatura == assinatura && (agora - ultimoTempo) in 0..janelaMs) {
-            return true
+        val sigLimpa = assinatura.replace("\n", " ").replace("\t", " ").trim()
+        val historicoRaw = prefs.getString("notif_recent_sigs", "").orEmpty()
+        val recentes = linkedMapOf<String, Long>()
+        if (historicoRaw.isNotBlank()) {
+            historicoRaw.split("\n").forEach { linha ->
+                val sep = linha.lastIndexOf('\t')
+                if (sep > 0) {
+                    val sig = linha.substring(0, sep)
+                    val ts = linha.substring(sep + 1).toLongOrNull()
+                    if (ts != null && (agora - ts) in 0..janelaMs) {
+                        recentes[sig] = ts
+                    }
+                }
+            }
         }
+        val jaExiste = sigLimpa in recentes
+        recentes[sigLimpa] = agora
+        val serializado = recentes.entries
+            .sortedByDescending { it.value }
+            .take(25)
+            .joinToString("\n") { "${it.key}\t${it.value}" }
         prefs.edit()
-            .putString("notif_last_sig", assinatura)
+            .putString("notif_recent_sigs", serializado)
+            .putString("notif_last_sig", sigLimpa)
             .putLong("notif_last_ts", agora)
             .apply()
-        return false
+        return jaExiste
     }
 
     // Orçamento mensal por categoria

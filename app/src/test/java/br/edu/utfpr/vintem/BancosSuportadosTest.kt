@@ -57,4 +57,36 @@ class BancosSuportadosTest {
         )
         assertNull(desativado)
     }
+
+    @Test
+    fun processarNotificacao_ignoraNovoBoletoDdaECompraRecusada() {
+        val boletoDda = BancosSuportados.processarNotificacaoBancaria(
+            packageName = "com.nu.production",
+            titulo = "Você tem um novo boleto",
+            texto = "JEITTO FUNDO DE INV no valor de R$ 1.316,30 com vencimento em 10/01/2027",
+            pacotesAtivos = BancosSuportados.pacotesPadrao
+        )
+        assertNull(boletoDda)
+
+        val compraRecusada = BancosSuportados.processarNotificacaoBancaria(
+            packageName = "com.nu.production",
+            titulo = "Compra recusada",
+            texto = "Compra de R$ 23,99 em Google One. Transforme seus investimentos em limite.",
+            pacotesAtivos = BancosSuportados.pacotesPadrao
+        )
+        assertNull(compraRecusada)
+    }
+
+    @Test
+    fun processarNotificacao_transferenciaRecebidaNubankCriaReceita() {
+        val result = BancosSuportados.processarNotificacaoBancaria(
+            packageName = "com.nu.production",
+            titulo = "Transferência recebida",
+            texto = "Recebemos sua transferência de R$ 1.102,03 de Empresa ABC",
+            pacotesAtivos = BancosSuportados.pacotesPadrao
+        )
+        assertNotNull(result)
+        assertEquals("Receita", result!!.tipo)
+        assertEquals(1102.03, result.valor, 0.001)
+    }
 }

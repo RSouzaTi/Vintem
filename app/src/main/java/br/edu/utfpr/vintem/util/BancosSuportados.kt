@@ -37,15 +37,23 @@ object BancosSuportados {
     private val palavrasTransacao = listOf(
         "compra", "aprovada", "aprovado", "pix", "transferência", "transferencia",
         "pagamento", "pago", "pagou", "débito", "debito", "crédito", "credito",
-        "recebeu", "recebido", "recebida", "creditado", "gasto", "gastou",
-        "estorno", "saque", "depósito", "deposito", "boleto", "fatura paga"
+        "recebeu", "recebido", "recebida", "recebemos", "creditado", "gasto", "gastou",
+        "estorno", "saque", "depósito", "deposito", "boleto pago", "fatura paga"
     )
 
     private val palavrasIgnorar = listOf(
         "pré-aprovado", "pre-aprovado", "empréstimo", "emprestimo",
         "aproveite", "oferta", "promoção", "promocao", "cashback até",
         "cashback de até", "concorra", "sorteio", "convide", "indique",
-        "fatura fechou", "fatura disponível", "fatura disponivel", "vence em"
+        "fatura fechou", "fatura disponível", "fatura disponivel", "vence em",
+        "novo boleto", "boleto emitido", "boleto registrado", "boleto disponível",
+        "boleto disponivel", "boleto a vencer", "boleto vence",
+        "recusada", "recusado", "negada", "negado", "não aprovada", "nao aprovada",
+        "não autorizada", "nao autorizada", "cancelada", "cancelado",
+        "não foi possível", "nao foi possivel", "falhou", "erro ao",
+        "limite insuficiente", "saldo insuficiente", "sem limite", "sem saldo",
+        "cartão bloqueado", "cartao bloqueado", "tentativa de compra",
+        "transforme seus investimentos"
     )
 
     fun nomeBancoParaPacote(packageName: String): String? =

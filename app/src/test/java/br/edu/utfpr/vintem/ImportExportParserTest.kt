@@ -112,7 +112,7 @@ class ImportExportParserTest {
         assertEquals(380.00, contaItens[0].valor, 0.001)
         assertEquals("Receita", contaItens[0].tipo)
         assertEquals("Resgate RDB", contaItens[0].descricao)
-        assertEquals("Investimentos", contaItens[0].categoria)
+        assertEquals("Transferência", contaItens[0].categoria)
 
         assertEquals(379.09, contaItens[1].valor, 0.001)
         assertEquals("Despesa", contaItens[1].tipo)
@@ -181,6 +181,79 @@ class ImportExportParserTest {
         assertEquals(3000.0, restaurado.cartoes[0].limite, 0.001)
         assertEquals(1, restaurado.objetivos.size)
         assertEquals("Reserva", restaurado.objetivos[0].titulo)
+    }
+
+    @Test
+    fun inferirCategoria_trataMovimentacoesInternasEFidcCorretamente() {
+        assertEquals("Transferência", ImportExportManager.inferirCategoria("Aplicação RDB", "Despesa"))
+        assertEquals("Transferência", ImportExportManager.inferirCategoria("Resgate RDB", "Receita"))
+        assertEquals(
+            "Transferência",
+            ImportExportManager.inferirCategoria(
+                "Valor adicionado na conta por cartão de crédito - Valor adicionado para Pix no Crédito",
+                "Receita"
+            )
+        )
+        assertEquals(
+            "Outros",
+            ImportExportManager.inferirCategoria(
+                "JEITTO FUNDO DE INVESTIMENTO EM DIREITOS CREDITORIOS GUARDIAN RESPONSABILIDADE LIMITADA",
+                "Despesa"
+            )
+        )
+        assertEquals(
+            "Outros",
+            ImportExportManager.inferirCategoria(
+                "FACIO 4 FUNDO DE INVESTIMENTO EM DIREITOS CREDITORIOS",
+                "Despesa"
+            )
+        )
+        assertEquals("Alimentação", ImportExportManager.inferirCategoria("PANIFICADORA BAUER LTD", "Despesa"))
+        assertEquals("Educação", ImportExportManager.inferirCategoria("UTFPR", "Despesa"))
+        assertEquals("Educação", ImportExportManager.inferirCategoria("FIES", "Despesa"))
+        assertEquals("Assinaturas", ImportExportManager.inferirCategoria("Google One", "Despesa"))
+    }
+
+    @Test
+    fun parsearNotificacaoOuSms_detectaTransferenciaRecebidaEPagamentoFatura() {
+        val transferenciaRecebida = ImportExportManager.parsearNotificacaoOuSms(
+            "Transferência recebida - Recebemos sua transferência de R$ 1.102,03 de Ricardo"
+        )
+        assertNotNull(transferenciaRecebida)
+        assertEquals("Receita", transferenciaRecebida!!.tipo)
+        assertEquals(1102.03, transferenciaRecebida.valor, 0.001)
+
+        val pagamentoFatura = ImportExportManager.parsearNotificacaoOuSms(
+            "Fatura paga - Recebemos o pagamento da sua fatura de R$ 744,96"
+        )
+        assertNotNull(pagamentoFatura)
+        assertEquals("Despesa", pagamentoFatura!!.tipo)
+        assertEquals(744.96, pagamentoFatura.valor, 0.001)
+    }
+
+    @Test
+    fun analisarLancamentosParaCorrecao_identificaTodosOsProblemasDeImportacao() {
+        val lista = listOf(
+            Lancamento(id = 1, valor = 1316.30, descricao = "Você tem um novo boleto - JEITTO FUNDO DE INV (Nubank)", data = "21/12/2026", tipo = "Despesa", categoria = "Investimentos"),
+            Lancamento(id = 2, valor = 23.99, descricao = "Google One. Transforme seus investimentos em (Nubank)", data = "21/12/2026", tipo = "Despesa", categoria = "Investimentos"),
+            Lancamento(id = 3, valor = 23.99, descricao = "Google One. Transforme seus investimentos em (Nubank)", data = "21/12/2026", tipo = "Despesa", categoria = "Investimentos"),
+            Lancamento(id = 4, valor = 1102.03, descricao = "Transferência recebida - Recebemos sua transf (Nubank)", data = "18/12/2026", tipo = "Despesa", categoria = "Outros"),
+            Lancamento(id = 5, valor = 392.68, descricao = "Aplicação RDB", data = "05/12/2026", tipo = "Despesa", categoria = "Investimentos"),
+            Lancamento(id = 6, valor = 1000.00, descricao = "Resgate RDB", data = "06/12/2026", tipo = "Receita", categoria = "Salário"),
+            Lancamento(id = 7, valor = 183.99, descricao = "Valor adicionado na conta por cartão de crédito - Valor adicionado para Pix no Crédito", data = "05/12/2026", tipo = "Receita", categoria = "Salário"),
+            Lancamento(id = 8, valor = 60.00, descricao = "PostoBarricao (Nubank)", data = "18/12/2026", tipo = "Despesa", categoria = "Transporte")
+        )
+
+        val sugestoes = ImportExportManager.analisarLancamentosParaCorrecao(lista)
+        assertEquals(7, sugestoes.size)
+        assertEquals(br.edu.utfpr.vintem.util.TipoCorrecaoLancamento.EXCLUIR, sugestoes.first { it.lancamento.id == 1 }.acao)
+        assertEquals(br.edu.utfpr.vintem.util.TipoCorrecaoLancamento.EXCLUIR, sugestoes.first { it.lancamento.id == 2 }.acao)
+        assertEquals(br.edu.utfpr.vintem.util.TipoCorrecaoLancamento.EXCLUIR, sugestoes.first { it.lancamento.id == 3 }.acao)
+        assertEquals(br.edu.utfpr.vintem.util.TipoCorrecaoLancamento.CORRIGIR_PARA_RECEITA, sugestoes.first { it.lancamento.id == 4 }.acao)
+        assertEquals(br.edu.utfpr.vintem.util.TipoCorrecaoLancamento.MARCAR_COMO_TRANSFERENCIA, sugestoes.first { it.lancamento.id == 5 }.acao)
+        assertEquals(br.edu.utfpr.vintem.util.TipoCorrecaoLancamento.MARCAR_COMO_TRANSFERENCIA, sugestoes.first { it.lancamento.id == 6 }.acao)
+        assertEquals(br.edu.utfpr.vintem.util.TipoCorrecaoLancamento.MARCAR_COMO_TRANSFERENCIA, sugestoes.first { it.lancamento.id == 7 }.acao)
+        assertTrue(sugestoes.none { it.lancamento.id == 8 })
     }
 
     @Test

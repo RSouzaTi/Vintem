@@ -217,6 +217,22 @@ fun VintemMainScreen(
                                 viewModel.insert(excluido.copy(id = 0))
                             }
                         }
+                    },
+                    onDeletarEmLote = { lista ->
+                        viewModel.deletarEmLote(lista) { qtd ->
+                            coroutineScope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("$qtd lançamento(s) excluído(s)")
+                            }
+                        }
+                    },
+                    onAplicarCorrecoes = { sugestoes ->
+                        viewModel.aplicarCorrecoesEmLote(sugestoes) { qtd ->
+                            coroutineScope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar("$qtd correção(ões) aplicada(s) com sucesso!")
+                            }
+                        }
                     }
                 )
 
@@ -716,6 +732,8 @@ private fun BottomNavTabItem(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    var tamanhoLabel by remember(tab.labelCurto) { mutableStateOf(11.sp) }
+
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -737,10 +755,16 @@ private fun BottomNavTabItem(
         Text(
             text = tab.labelCurto,
             color = tint,
-            fontSize = 11.sp,
+            fontSize = tamanhoLabel,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (result.hasVisualOverflow && tamanhoLabel.value > 8.5f) {
+                    tamanhoLabel = (tamanhoLabel.value - 0.5f).sp
+                }
+            }
         )
     }
 }
